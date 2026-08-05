@@ -3,60 +3,105 @@ import { useRouter } from 'expo-router';
 import { EmailAuthProvider, reauthenticateWithCredential, signOut, updatePassword } from 'firebase/auth';
 import { collection, doc, getDoc, getDocs, query, updateDoc, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, ImageBackground, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator, Alert, Image, Modal, ScrollView,
+  StyleSheet, Text, TextInput, TouchableOpacity, View
+} from 'react-native';
 import { uploadImageToCloudinary } from '../../cloudinaryConfig';
 import { auth, db } from '../../firebaseConfig';
+import { useIsAdmin } from '../../hooks/useIsAdmin';
 
+// ─── Types ────────────────────────────────────
+interface FamilyMember {
+  fullName: string;
+  baptismName: string;
+  role: string;
+  occupation: string;
+  dob: string;
+  marriageDate: string;
+  profilePhoto: string;
+}
+
+interface FamilyData {
+  id: string;
+  familyName: string;
+  houseName: string;
+  phone1: string;
+  phone2: string;
+  email: string;
+  wardName: string;
+  unitName: string;
+  photoUrl: string;
+  memberCount: number;
+  members: FamilyMember[];
+}
+
+const ROLES = ['Father', 'Mother', 'Son', 'Daughter', 'Grandfather', 'Grandmother', 'Other'];
+
+const EMPTY_MEMBER: FamilyMember = {
+  fullName: '', baptismName: '', role: '',
+  occupation: '', dob: '', marriageDate: '', profilePhoto: '',
+};
+
+// ─── Main Component ───────────────────────────
 export default function ProfileScreen() {
   const router = useRouter();
+  const { isAdmin } = useIsAdmin();
+
+  // User state
   const [userData, setUserData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+
+  // Family state
+  const [familyData, setFamilyData] = useState<FamilyData | null>(null);
+  const [familyDocId, setFamilyDocId] = useState('');
+  const [loadingFamily, setLoadingFamily] = useState(false);
+
+  // Photo upload
+  const [uploadingFamilyPhoto, setUploadingFamilyPhoto] = useState(false);
+
+  // Edit family modal
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editFamilyName, setEditFamilyName] = useState('');
+  const [editHouseName, setEditHouseName] = useState('');
+  const [editPhone1, setEditPhone1] = useState('');
+  const [editPhone2, setEditPhone2] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [savingDetails, setSavingDetails] = useState(false);
+
+  // Member modal
+  const [showMemberModal, setShowMemberModal] = useState(false);
+  const [memberMode, setMemberMode] = useState<'add' | 'edit'>('add');
+  const [memberIndex, setMemberIndex] = useState<number | null>(null);
+  const [memberForm, setMemberForm] = useState<FamilyMember>(EMPTY_MEMBER);
+  const [savingMember, setSavingMember] = useState(false);
+  const [uploadingMemberPhoto, setUploadingMemberPhoto] = useState(false);
+
+  // Expanded member cards
+  const [expandedMember, setExpandedMember] = useState<number | null>(null);
+
+  // Password modal
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
-  const [showEditModal, setShowEditModal] = useState(false);
-  const [editFamilyName, setEditFamilyName] = useState('');
-  const [editHouseName, setEditHouseName] = useState('');
-  const [editPhone, setEditPhone] = useState('');
-  const [savingDetails, setSavingDetails] = useState(false);
-  const [familyDocId, setFamilyDocId] = useState('');
-  const [familyMembers, setFamilyMembers] = useState<any[]>([]);
-  const [loadingFamilyMembers, setLoadingFamilyMembers] = useState(false);
-  const [showMemberModal, setShowMemberModal] = useState(false);
-  const [memberFormMode, setMemberFormMode] = useState<'add' | 'edit'>('add');
-  const [memberFormIndex, setMemberFormIndex] = useState<number | null>(null);
-  const [memberForm, setMemberForm] = useState({
-    fullName: '',
-    baptismName: '',
-    role: '',
-    occupation: '',
-    dob: '',
-    marriageDate: '',
-  });
-  const [savingMember, setSavingMember] = useState(false);
-  const [imgLoading, setImgLoading] = useState(true);
-  const roles = ['Father', 'Mother', 'Son', 'Daughter', 'Grandfather', 'Grandmother', 'Other'];
 
-  useEffect(() => {
-    fetchUserData();
-  }, []);
+  useEffect(() => { fetchUserData(); }, []);
 
+  // ─── Fetch user + family data ──────────────
   async function fetchUserData() {
     try {
       const user = auth.currentUser;
       if (!user) return;
+
       const userDoc = await getDoc(doc(db, 'users', user.uid));
       if (userDoc.exists()) {
         const data = userDoc.data();
         setUserData(data);
-        setEditFamilyName(data.familyName || '');
-        setEditHouseName(data.houseName || '');
-        setEditPhone(data.phone || '');
-        await loadFamilyByUserDetails(data.familyName || '', data.houseName || '');
+        await loadFamily(data.familyName || '', data.houseName || '');
       } else {
+        // Admin
         setUserData({
           fullName: 'Admin',
           familyName: 'Parish Admin',
@@ -67,13 +112,45 @@ export default function ProfileScreen() {
         });
       }
     } catch (error) {
-      console.log('Error:', error);
+      console.log('Error fetching user:', error);
     } finally {
       setLoading(false);
     }
   }
+  async function handleForgotPassword() {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    Alert.alert('Error', 'No email found for this account');
+    return;
+  }
 
-  async function findFamilyDoc(familyName: string, houseName: string) {
+  Alert.alert(
+    'Reset Password',
+    `Send password reset email to ${user.email}?`,
+    [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Send',
+        onPress: async () => {
+          try {
+            const { sendPasswordResetEmail } = await import('firebase/auth');
+            await sendPasswordResetEmail(auth, user.email!);
+            Alert.alert(
+              'Email Sent',
+              `Password reset email sent to ${user.email}. Check your inbox.`
+            );
+          } catch (error) {
+            Alert.alert('Error', 'Failed to send reset email. Please try again.');
+          }
+        }
+      }
+    ]
+  );
+}
+
+  async function loadFamily(familyName: string, houseName: string) {
+    if (!familyName || !houseName) return;
+    setLoadingFamily(true);
     try {
       const q = query(
         collection(db, 'families'),
@@ -82,55 +159,29 @@ export default function ProfileScreen() {
       );
       const snapshot = await getDocs(q);
       if (!snapshot.empty) {
-        return snapshot.docs[0].id;
-      }
-
-      const allSnapshot = await getDocs(collection(db, 'families'));
-      for (const docSnap of allSnapshot.docs) {
+        const docSnap = snapshot.docs[0];
         const data = docSnap.data();
-        if (
-          (data.familyName || '').toLowerCase() === familyName.toLowerCase() &&
-          (data.houseName || '').toLowerCase() === houseName.toLowerCase()
-        ) {
-          return docSnap.id;
-        }
+        setFamilyDocId(docSnap.id);
+        setFamilyData({ id: docSnap.id, ...data } as FamilyData);
+        setEditFamilyName(data.familyName || '');
+        setEditHouseName(data.houseName || '');
+        setEditPhone1(data.phone1 || '');
+        setEditPhone2(data.phone2 || '');
+        setEditEmail(data.email || '');
       }
-      return '';
     } catch (error) {
-      console.log('Error finding family:', error);
-      return '';
+      console.log('Error loading family:', error);
+    } finally {
+      setLoadingFamily(false);
     }
   }
 
-  async function loadFamilyMembers(docId: string) {
-    try {
-      const familyDoc = await getDoc(doc(db, 'families', docId));
-      if (familyDoc.exists()) {
-        const data = familyDoc.data();
-        setFamilyMembers(data.members || []);
-      }
-    } catch (error) {
-      console.log('Error loading family members:', error);
-    }
-  }
-
-  async function loadFamilyByUserDetails(familyName: string, houseName: string) {
-    if (!familyName || !houseName) {
+  // ─── Family Photo ──────────────────────────
+  async function handleChangeFamilyPhoto() {
+    if (!familyDocId && !isAdmin) {
+      Alert.alert('Error', 'Family record not found');
       return;
     }
-    setLoadingFamilyMembers(true);
-    try {
-      const docId = await findFamilyDoc(familyName, houseName);
-      if (docId) {
-        setFamilyDocId(docId);
-        await loadFamilyMembers(docId);
-      }
-    } finally {
-      setLoadingFamilyMembers(false);
-    }
-  }
-
-  async function handleChangePhoto() {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
       Alert.alert('Permission needed', 'Please allow access to photos');
@@ -143,7 +194,7 @@ export default function ProfileScreen() {
       quality: 0.7,
     });
     if (!result.canceled) {
-      setUploadingPhoto(true);
+      setUploadingFamilyPhoto(true);
       try {
         const photoUrl = await uploadImageToCloudinary(result.assets[0].uri);
         const user = auth.currentUser;
@@ -151,17 +202,19 @@ export default function ProfileScreen() {
         await updateDoc(doc(db, 'users', user.uid), { photoUrl });
         if (familyDocId) {
           await updateDoc(doc(db, 'families', familyDocId), { photoUrl });
+          setFamilyData(prev => prev ? { ...prev, photoUrl } : prev);
         }
         setUserData((prev: any) => ({ ...prev, photoUrl }));
-        Alert.alert('Success', 'Profile photo updated');
-      } catch (error) {
+        Alert.alert('Success', 'Family photo updated');
+      } catch {
         Alert.alert('Error', 'Failed to upload photo');
       } finally {
-        setUploadingPhoto(false);
+        setUploadingFamilyPhoto(false);
       }
     }
   }
 
+  // ─── Save Family Details ───────────────────
   async function handleSaveDetails() {
     if (!editFamilyName || !editHouseName) {
       Alert.alert('Error', 'Family name and house name are required');
@@ -174,130 +227,133 @@ export default function ProfileScreen() {
       await updateDoc(doc(db, 'users', user.uid), {
         familyName: editFamilyName,
         houseName: editHouseName,
-        phone: editPhone,
+        phone: editPhone1,
       });
-
-      let familyId = familyDocId;
-      if (familyId) {
-        await updateDoc(doc(db, 'families', familyId), {
+      if (familyDocId) {
+        await updateDoc(doc(db, 'families', familyDocId), {
           familyName: editFamilyName,
           houseName: editHouseName,
-          phone1: editPhone,
+          phone1: editPhone1,
+          phone2: editPhone2,
+          email: editEmail,
         });
-      } else {
-        familyId = await findFamilyDoc(editFamilyName, editHouseName);
-        if (familyId) {
-          setFamilyDocId(familyId);
-          await loadFamilyMembers(familyId);
-        }
+        setFamilyData(prev => prev ? {
+          ...prev,
+          familyName: editFamilyName,
+          houseName: editHouseName,
+          phone1: editPhone1,
+          phone2: editPhone2,
+          email: editEmail,
+        } : prev);
       }
-
-      setUserData((prev: any) => ({
-        ...prev,
-        familyName: editFamilyName,
-        houseName: editHouseName,
-        phone: editPhone,
-      }));
-      await loadFamilyByUserDetails(editFamilyName, editHouseName);
       setShowEditModal(false);
       Alert.alert('Success', 'Details updated successfully');
-    } catch (error) {
+    } catch {
       Alert.alert('Error', 'Failed to update details');
     } finally {
       setSavingDetails(false);
     }
   }
 
+  // ─── Member Photo ──────────────────────────
+  async function pickMemberPhoto() {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Permission needed', 'Please allow access to photos');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.7,
+    });
+    if (!result.canceled) {
+      setUploadingMemberPhoto(true);
+      try {
+        const photoUrl = await uploadImageToCloudinary(result.assets[0].uri);
+        setMemberForm(prev => ({ ...prev, profilePhoto: photoUrl }));
+      } catch {
+        Alert.alert('Error', 'Failed to upload photo');
+      } finally {
+        setUploadingMemberPhoto(false);
+      }
+    }
+  }
+
+  // ─── Open Member Form ──────────────────────
   function openMemberForm(mode: 'add' | 'edit', index?: number) {
-    setMemberFormMode(mode);
-    if (mode === 'edit' && typeof index === 'number') {
-      const member = familyMembers[index];
-      setMemberFormIndex(index);
-      setMemberForm({
-        fullName: member.fullName || '',
-        baptismName: member.baptismName || '',
-        role: member.role || '',
-        occupation: member.occupation || '',
-        dob: member.dob || '',
-        marriageDate: member.marriageDate || '',
-      });
+    setMemberMode(mode);
+    if (mode === 'edit' && typeof index === 'number' && familyData) {
+      setMemberIndex(index);
+      setMemberForm({ ...EMPTY_MEMBER, ...familyData.members[index] });
     } else {
-      setMemberFormIndex(null);
-      setMemberForm({
-        fullName: '',
-        baptismName: '',
-        role: '',
-        occupation: '',
-        dob: '',
-        marriageDate: '',
-      });
+      setMemberIndex(null);
+      setMemberForm(EMPTY_MEMBER);
     }
     setShowMemberModal(true);
   }
 
+  // ─── Save Member ───────────────────────────
   async function saveMember() {
     if (!memberForm.fullName.trim()) {
-      Alert.alert('Error', 'Please enter member full name');
+      Alert.alert('Error', 'Full name is required');
+      return;
+    }
+    if (!memberForm.role) {
+      Alert.alert('Error', 'Please select a role');
       return;
     }
     if (!familyDocId) {
-      Alert.alert('Error', 'Unable to locate family record');
+      Alert.alert('Error', 'Family record not found');
       return;
     }
     setSavingMember(true);
     try {
-      const updatedMembers = [...familyMembers];
-      const newMember = {
-        ...memberForm,
-      };
-      if (memberFormMode === 'edit' && memberFormIndex !== null) {
-        updatedMembers[memberFormIndex] = newMember;
+      const updatedMembers = [...(familyData?.members || [])];
+      if (memberMode === 'edit' && memberIndex !== null) {
+        updatedMembers[memberIndex] = memberForm;
       } else {
-        updatedMembers.push(newMember);
+        updatedMembers.push(memberForm);
       }
       await updateDoc(doc(db, 'families', familyDocId), {
         members: updatedMembers,
         memberCount: updatedMembers.length,
       });
-      setFamilyMembers(updatedMembers);
+      setFamilyData(prev => prev ? { ...prev, members: updatedMembers, memberCount: updatedMembers.length } : prev);
       setShowMemberModal(false);
-      Alert.alert('Success', `Family member ${memberFormMode === 'edit' ? 'updated' : 'added'} successfully`);
-    } catch (error) {
-      console.log('Error saving member:', error);
-      Alert.alert('Error', 'Failed to save member information');
+      Alert.alert('Success', memberMode === 'edit' ? 'Member updated' : 'Member added');
+    } catch {
+      Alert.alert('Error', 'Failed to save member');
     } finally {
       setSavingMember(false);
     }
   }
 
+  // ─── Delete Member ─────────────────────────
   async function deleteMember(index: number) {
-    if (!familyDocId) {
-      Alert.alert('Error', 'Unable to locate family record');
-      return;
-    }
-    Alert.alert('Confirm Delete', 'Are you sure you want to remove this family member?', [
+    if (!familyDocId) return;
+    Alert.alert('Delete Member', 'Are you sure?', [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Delete',
-        style: 'destructive',
+        text: 'Delete', style: 'destructive',
         onPress: async () => {
           try {
-            const updatedMembers = familyMembers.filter((_, i) => i !== index);
+            const updatedMembers = (familyData?.members || []).filter((_, i) => i !== index);
             await updateDoc(doc(db, 'families', familyDocId), {
               members: updatedMembers,
               memberCount: updatedMembers.length,
             });
-            setFamilyMembers(updatedMembers);
-            Alert.alert('Success', 'Family member deleted successfully');
-          } catch (error) {
-            console.log('Error deleting member:', error);
+            setFamilyData(prev => prev ? { ...prev, members: updatedMembers, memberCount: updatedMembers.length } : prev);
+          } catch {
             Alert.alert('Error', 'Failed to delete member');
           }
-        },
-      },
+        }
+      }
     ]);
   }
 
+  // ─── Change Password ───────────────────────
   async function handleChangePassword() {
     if (!currentPassword || !newPassword || !confirmPassword) {
       Alert.alert('Error', 'Please fill all fields');
@@ -319,15 +375,13 @@ export default function ProfileScreen() {
       await reauthenticateWithCredential(user, credential);
       await updatePassword(user, newPassword);
       setShowPasswordModal(false);
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
+      setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
       Alert.alert('Success', 'Password changed successfully');
     } catch (error: any) {
       if (error.code === 'auth/wrong-password') {
         Alert.alert('Error', 'Current password is incorrect');
       } else {
-        Alert.alert('Error', 'Failed to change password. Please try again.');
+        Alert.alert('Error', 'Failed to change password');
       }
     } finally {
       setChangingPassword(false);
@@ -343,6 +397,10 @@ export default function ProfileScreen() {
     }
   }
 
+  // ─── Can Edit Check ────────────────────────
+  // Admin or user with matching family can edit
+  const canEdit = isAdmin || !!familyDocId;
+
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
@@ -354,24 +412,15 @@ export default function ProfileScreen() {
   return (
     <ScrollView style={styles.container}>
 
-      <ImageBackground
-        source={require('../../assets/images/header.png')}
-        style={styles.header}
-        imageStyle={styles.headerImage}
-        onLoadStart={() => setImgLoading(true)}
-        onLoadEnd={() => setImgLoading(false)}
-      >
-        <View style={styles.headerOverlay} />
-        {imgLoading && (
-          <ActivityIndicator color="#ffffff" style={StyleSheet.absoluteFill as any} />
-        )}
-        <TouchableOpacity onPress={handleChangePhoto} disabled={uploadingPhoto}>
-          {uploadingPhoto ? (
+      {/* ── Profile Header ── */}
+      <View style={styles.header}>
+        <TouchableOpacity onPress={handleChangeFamilyPhoto} disabled={uploadingFamilyPhoto}>
+          {uploadingFamilyPhoto ? (
             <View style={styles.photoPlaceholder}>
               <ActivityIndicator color="white" />
             </View>
-          ) : userData?.photoUrl ? (
-            <Image source={{ uri: userData.photoUrl }} style={styles.photo} />
+          ) : familyData?.photoUrl || userData?.photoUrl ? (
+            <Image source={{ uri: familyData?.photoUrl || userData?.photoUrl }} style={styles.photo} />
           ) : (
             <View style={styles.photoPlaceholder}>
               <Text style={styles.photoEmoji}>👤</Text>
@@ -382,54 +431,121 @@ export default function ProfileScreen() {
           </View>
         </TouchableOpacity>
         <Text style={styles.name}>{userData?.fullName || 'User'}</Text>
-        <Text style={styles.family}>
-          {userData?.houseName}{userData?.wardName ? ` — ${userData.wardName}` : ''}
+        <Text style={styles.subtitle}>
+          {familyData?.houseName || userData?.houseName || ''}{userData?.wardName ? ` — ${userData.wardName}` : ''}
         </Text>
-        <Text style={styles.email}>{userData?.email || ''}</Text>
-      </ImageBackground>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>My Details</Text>
-        <View style={styles.detailCard}>
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Full Name</Text>
-            <Text style={styles.detailValue}>{userData?.fullName || '-'}</Text>
-          </View>
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Family Name</Text>
-            <Text style={styles.detailValue}>{userData?.familyName || '-'}</Text>
-          </View>
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>House Name</Text>
-            <Text style={styles.detailValue}>{userData?.houseName || '-'}</Text>
-          </View>
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Ward</Text>
-            <Text style={styles.detailValue}>{userData?.wardName || '-'}</Text>
-          </View>
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Phone</Text>
-            <Text style={styles.detailValue}>{userData?.phone || '-'}</Text>
-          </View>
-          <View style={[styles.detailRow, { borderBottomWidth: 0 }]}>
-            <Text style={styles.detailLabel}>Email</Text>
-            <Text style={styles.detailValue}>{userData?.email || '-'}</Text>
-          </View>
-        </View>
+        <Text style={styles.emailText}>{userData?.email || ''}</Text>
       </View>
 
+      {/* ── Family Information Card ── */}
+      {loadingFamily ? (
+        <View style={styles.section}>
+          <ActivityIndicator color="#1a4c8b" />
+        </View>
+      ) : familyData ? (
+        <View style={styles.section}>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionTitle}>Family Information</Text>
+            {canEdit && (
+              <TouchableOpacity onPress={() => setShowEditModal(true)}>
+                <Text style={styles.editLink}>✏️ Edit</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+          <View style={styles.card}>
+            <Row label="Family Name" value={familyData.familyName} />
+            <Row label="House Name" value={familyData.houseName} />
+            <Row label="Ward" value={familyData.wardName} />
+            <Row label="Unit" value={familyData.unitName} />
+            <Row label="Phone 1" value={familyData.phone1} />
+            {familyData.phone2 ? <Row label="Phone 2" value={familyData.phone2} /> : null}
+            {familyData.email ? <Row label="Email" value={familyData.email} /> : null}
+            <Row label="Members" value={`${familyData.memberCount || familyData.members?.length || 0} members`} last />
+          </View>
+        </View>
+      ) : null}
+
+      {/* ── Family Members ── */}
+      {familyData && (
+        <View style={styles.section}>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionTitle}>Family Members</Text>
+            {canEdit && (
+              <TouchableOpacity style={styles.addBtn} onPress={() => openMemberForm('add')}>
+                <Text style={styles.addBtnText}>+ Add Member</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {(!familyData.members || familyData.members.length === 0) ? (
+            <View style={styles.emptyMembers}>
+              <Text style={styles.emptyMembersText}>No members added yet</Text>
+            </View>
+          ) : (
+            familyData.members.map((member, index) => (
+              <TouchableOpacity
+                key={index}
+                style={styles.memberCard}
+                onPress={() => setExpandedMember(expandedMember === index ? null : index)}
+                activeOpacity={0.8}
+              >
+                <View style={styles.memberCardTop}>
+                  {/* Member Photo */}
+                  {member.profilePhoto ? (
+                    <Image source={{ uri: member.profilePhoto }} style={styles.memberPhoto} />
+                  ) : (
+                    <View style={styles.memberAvatar}>
+                      <Text style={styles.memberAvatarText}>
+                        {member.fullName?.charAt(0)?.toUpperCase() || '?'}
+                      </Text>
+                    </View>
+                  )}
+
+                  {/* Member Info */}
+                  <View style={styles.memberInfo}>
+                    <Text style={styles.memberName}>{member.fullName}</Text>
+                    <Text style={styles.memberRole}>{member.role}</Text>
+                    {member.occupation ? (
+                      <Text style={styles.memberOccupation}>{member.occupation}</Text>
+                    ) : null}
+                  </View>
+
+                  {/* Admin Actions */}
+                  {canEdit && (
+                    <View style={styles.memberActions}>
+                      <TouchableOpacity
+                        style={styles.memberEditBtn}
+                        onPress={() => openMemberForm('edit', index)}
+                      >
+                        <Text style={styles.memberEditBtnText}>✏️</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.memberDeleteBtn}
+                        onPress={() => deleteMember(index)}
+                      >
+                        <Text style={styles.memberDeleteBtnText}>🗑️</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+
+                {/* Expanded Details */}
+                {expandedMember === index && (
+                  <View style={styles.memberExpanded}>
+                    {member.baptismName ? <ExpandRow label="Baptism Name" value={member.baptismName} /> : null}
+                    {member.dob ? <ExpandRow label="Date of Birth" value={member.dob} /> : null}
+                    {member.marriageDate ? <ExpandRow label="Marriage Date" value={member.marriageDate} /> : null}
+                  </View>
+                )}
+              </TouchableOpacity>
+            ))
+          )}
+        </View>
+      )}
+
+      {/* ── Account Options ── */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Account</Text>
-        <TouchableOpacity style={styles.option} onPress={handleChangePhoto} disabled={uploadingPhoto}>
-          <Text style={styles.optionIcon}>🖼️</Text>
-          <Text style={styles.optionText}>Change Family Photo</Text>
-          {uploadingPhoto ? <ActivityIndicator size="small" color="#1a4c8b" /> : <Text style={styles.arrow}>›</Text>}
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.option} onPress={() => setShowEditModal(true)}>
-          <Text style={styles.optionIcon}>✏️</Text>
-          <Text style={styles.optionText}>Edit Family Details</Text>
-          <Text style={styles.arrow}>›</Text>
-        </TouchableOpacity>
         <TouchableOpacity style={styles.option} onPress={() => setShowPasswordModal(true)}>
           <Text style={styles.optionIcon}>🔑</Text>
           <Text style={styles.optionText}>Change Password</Text>
@@ -442,12 +558,14 @@ export default function ProfileScreen() {
         </TouchableOpacity>
       </View>
 
+      {/* ── Logout ── */}
       <View style={styles.section}>
         <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
           <Text style={styles.logoutText}>Log Out</Text>
         </TouchableOpacity>
       </View>
 
+      {/* ── Edit Family Modal ── */}
       <Modal visible={showEditModal} animationType="slide" presentationStyle="pageSheet">
         <View style={styles.modalContainer}>
           <View style={styles.modalHeader}>
@@ -464,71 +582,80 @@ export default function ProfileScreen() {
             <TextInput style={styles.modalInput} value={editFamilyName} onChangeText={setEditFamilyName} placeholder="Family Name" />
             <Text style={styles.modalLabel}>House Name</Text>
             <TextInput style={styles.modalInput} value={editHouseName} onChangeText={setEditHouseName} placeholder="House Name" />
-            <Text style={styles.modalLabel}>Phone Number</Text>
-            <TextInput style={styles.modalInput} value={editPhone} onChangeText={setEditPhone} placeholder="Phone Number" keyboardType="phone-pad" />
-
-            <View style={styles.memberSection}>
-              <View style={styles.memberHeaderRow}>
-                <Text style={styles.memberSectionTitle}>Family Members</Text>
-                <TouchableOpacity style={styles.addMemberButton} onPress={() => openMemberForm('add')}>
-                  <Text style={styles.addMemberText}>+ Add</Text>
-                </TouchableOpacity>
-              </View>
-              {loadingFamilyMembers ? (
-                <ActivityIndicator color="#1a4c8b" style={styles.memberLoading} />
-              ) : familyMembers.length === 0 ? (
-                <Text style={styles.noMembersText}>No family members found yet.</Text>
-              ) : (
-                familyMembers.map((member, index) => (
-                  <View key={`${member.fullName}-${index}`} style={styles.memberRow}>
-                    <View style={styles.memberInfo}>
-                      <Text style={styles.memberName}>{member.fullName}</Text>
-                      <Text style={styles.memberSubText}>{member.role || 'Role not set'}</Text>
-                    </View>
-                    <View style={styles.memberActions}>
-                      <TouchableOpacity onPress={() => openMemberForm('edit', index)}>
-                        <Text style={styles.memberActionText}>Edit</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity onPress={() => deleteMember(index)}>
-                        <Text style={[styles.memberActionText, styles.deleteText]}>Delete</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                ))
-              )}
-            </View>
+            <Text style={styles.modalLabel}>Phone 1</Text>
+            <TextInput style={styles.modalInput} value={editPhone1} onChangeText={setEditPhone1} placeholder="Phone 1" keyboardType="phone-pad" />
+            <Text style={styles.modalLabel}>Phone 2</Text>
+            <TextInput style={styles.modalInput} value={editPhone2} onChangeText={setEditPhone2} placeholder="Phone 2 (optional)" keyboardType="phone-pad" />
+            <Text style={styles.modalLabel}>Email</Text>
+            <TextInput style={styles.modalInput} value={editEmail} onChangeText={setEditEmail} placeholder="Email (optional)" keyboardType="email-address" autoCapitalize="none" />
           </ScrollView>
         </View>
       </Modal>
 
+      {/* ── Add/Edit Member Modal ── */}
       <Modal visible={showMemberModal} animationType="slide" presentationStyle="pageSheet">
         <View style={styles.modalContainer}>
           <View style={styles.modalHeader}>
             <TouchableOpacity onPress={() => setShowMemberModal(false)}>
               <Text style={styles.modalCancel}>Cancel</Text>
             </TouchableOpacity>
-            <Text style={styles.modalTitle}>{memberFormMode === 'edit' ? 'Edit Member' : 'Add Member'}</Text>
+            <Text style={styles.modalTitle}>{memberMode === 'edit' ? 'Edit Member' : 'Add Member'}</Text>
             <TouchableOpacity onPress={saveMember} disabled={savingMember}>
               {savingMember ? <ActivityIndicator size="small" color="#1a4c8b" /> : <Text style={styles.modalSave}>Save</Text>}
             </TouchableOpacity>
           </View>
+
           <ScrollView style={styles.modalContent}>
-            <Text style={styles.modalLabel}>Full Name</Text>
-            <TextInput style={styles.modalInput} value={memberForm.fullName} onChangeText={(value) => setMemberForm((prev) => ({ ...prev, fullName: value }))} placeholder="Full Name" />
+
+            {/* Member Photo */}
+            <TouchableOpacity style={styles.memberPhotoPicker} onPress={pickMemberPhoto} disabled={uploadingMemberPhoto}>
+              {uploadingMemberPhoto ? (
+                <View style={styles.memberPhotoPlaceholder}>
+                  <ActivityIndicator color="#1a4c8b" />
+                </View>
+              ) : memberForm.profilePhoto ? (
+                <Image source={{ uri: memberForm.profilePhoto }} style={styles.memberPhotoPreview} />
+              ) : (
+                <View style={styles.memberPhotoPlaceholder}>
+                  <Text style={styles.memberPhotoPlaceholderText}>📷</Text>
+                  <Text style={styles.memberPhotoPlaceholderLabel}>Add Photo</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+
+            <Text style={styles.modalLabel}>Full Name *</Text>
+            <TextInput style={styles.modalInput} value={memberForm.fullName} onChangeText={v => setMemberForm(p => ({ ...p, fullName: v }))} placeholder="Full Name" />
+
             <Text style={styles.modalLabel}>Baptism Name</Text>
-            <TextInput style={styles.modalInput} value={memberForm.baptismName} onChangeText={(value) => setMemberForm((prev) => ({ ...prev, baptismName: value }))} placeholder="Baptism Name" />
-            <Text style={styles.modalLabel}>Role</Text>
-            <TextInput style={styles.modalInput} value={memberForm.role} onChangeText={(value) => setMemberForm((prev) => ({ ...prev, role: value }))} placeholder="Role" />
+            <TextInput style={styles.modalInput} value={memberForm.baptismName} onChangeText={v => setMemberForm(p => ({ ...p, baptismName: v }))} placeholder="Baptism Name" />
+
+            <Text style={styles.modalLabel}>Role *</Text>
+            <View style={styles.rolesContainer}>
+              {ROLES.map(r => (
+                <TouchableOpacity
+                  key={r}
+                  style={[styles.roleBtn, memberForm.role === r && styles.roleBtnSelected]}
+                  onPress={() => setMemberForm(p => ({ ...p, role: r }))}
+                >
+                  <Text style={[styles.roleBtnText, memberForm.role === r && styles.roleBtnTextSelected]}>{r}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
             <Text style={styles.modalLabel}>Occupation</Text>
-            <TextInput style={styles.modalInput} value={memberForm.occupation} onChangeText={(value) => setMemberForm((prev) => ({ ...prev, occupation: value }))} placeholder="Occupation" />
+            <TextInput style={styles.modalInput} value={memberForm.occupation} onChangeText={v => setMemberForm(p => ({ ...p, occupation: v }))} placeholder="e.g. Engineer / Studying - Class 10" />
+
             <Text style={styles.modalLabel}>Date of Birth</Text>
-            <TextInput style={styles.modalInput} value={memberForm.dob} onChangeText={(value) => setMemberForm((prev) => ({ ...prev, dob: value }))} placeholder="DOB" />
+            <TextInput style={styles.modalInput} value={memberForm.dob} onChangeText={v => setMemberForm(p => ({ ...p, dob: v }))} placeholder="e.g. 15 Jan 1975" />
+
             <Text style={styles.modalLabel}>Marriage Date</Text>
-            <TextInput style={styles.modalInput} value={memberForm.marriageDate} onChangeText={(value) => setMemberForm((prev) => ({ ...prev, marriageDate: value }))} placeholder="Marriage Date" />
+            <TextInput style={styles.modalInput} value={memberForm.marriageDate} onChangeText={v => setMemberForm(p => ({ ...p, marriageDate: v }))} placeholder="e.g. 20 May 2000 (leave blank if not married)" />
+
           </ScrollView>
         </View>
       </Modal>
 
+      {/* ── Change Password Modal ── */}
       <Modal visible={showPasswordModal} animationType="slide" presentationStyle="pageSheet">
         <View style={styles.modalContainer}>
           <View style={styles.modalHeader}>
@@ -539,12 +666,20 @@ export default function ProfileScreen() {
             <TouchableOpacity onPress={handleChangePassword} disabled={changingPassword}>
               {changingPassword ? <ActivityIndicator size="small" color="#1a4c8b" /> : <Text style={styles.modalSave}>Save</Text>}
             </TouchableOpacity>
+            <TouchableOpacity
+  style={styles.option}
+  onPress={handleForgotPassword}
+>
+  <Text style={styles.optionIcon}>🔒</Text>
+  <Text style={styles.optionText}>Forgot Password</Text>
+  <Text style={styles.arrow}>›</Text>
+</TouchableOpacity>
           </View>
           <ScrollView style={styles.modalContent}>
             <Text style={styles.modalLabel}>Current Password</Text>
-            <TextInput style={styles.modalInput} value={currentPassword} onChangeText={setCurrentPassword} placeholder="Enter current password" secureTextEntry />
+            <TextInput style={styles.modalInput} value={currentPassword} onChangeText={setCurrentPassword} placeholder="Current password" secureTextEntry />
             <Text style={styles.modalLabel}>New Password</Text>
-            <TextInput style={styles.modalInput} value={newPassword} onChangeText={setNewPassword} placeholder="Enter new password (min 6 chars)" secureTextEntry />
+            <TextInput style={styles.modalInput} value={newPassword} onChangeText={setNewPassword} placeholder="New password (min 6 chars)" secureTextEntry />
             <Text style={styles.modalLabel}>Confirm New Password</Text>
             <TextInput style={styles.modalInput} value={confirmPassword} onChangeText={setConfirmPassword} placeholder="Confirm new password" secureTextEntry />
           </ScrollView>
@@ -555,52 +690,115 @@ export default function ProfileScreen() {
   );
 }
 
+// ─── Reusable Row Components ──────────────────
+function Row({ label, value, last }: { label: string; value: string; last?: boolean }) {
+  return (
+    <View style={[rowStyles.row, last && { borderBottomWidth: 0 }]}>
+      <Text style={rowStyles.label}>{label}</Text>
+      <Text style={rowStyles.value}>{value || '-'}</Text>
+    </View>
+  );
+}
+
+function ExpandRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={rowStyles.expandRow}>
+      <Text style={rowStyles.expandLabel}>{label}</Text>
+      <Text style={rowStyles.expandValue}>{value}</Text>
+    </View>
+  );
+}
+
+const rowStyles = StyleSheet.create({
+  row: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: '#f0f0f0' },
+  label: { fontSize: 13, color: '#888', fontWeight: '600' },
+  value: { fontSize: 13, color: '#333', flex: 1, textAlign: 'right' },
+  expandRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, borderTopWidth: 1, borderTopColor: '#f0f0f0' },
+  expandLabel: { fontSize: 12, color: '#888' },
+  expandValue: { fontSize: 12, color: '#333' },
+});
+
+// ─── Styles ───────────────────────────────────
 const styles = StyleSheet.create({
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  container: { flex: 1, backgroundColor: '#eef6ff' },
-  header: { backgroundColor: '#1a4c8b', paddingTop: 60, paddingBottom: 30, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', minHeight: 220 },
-  headerImage: { resizeMode: 'cover' },
-  headerOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.35)' },
-  photo: { width: 90, height: 90, borderRadius: 45, borderWidth: 3, borderColor: 'white', marginBottom: 12 },
-  photoPlaceholder: { width: 90, height: 90, borderRadius: 45, backgroundColor: '#2e6db4', justifyContent: 'center', alignItems: 'center', borderWidth: 3, borderColor: 'white', marginBottom: 12 },
-  photoEmoji: { fontSize: 40 },
-  cameraIcon: { position: 'absolute', bottom: 12, right: -5, backgroundColor: 'white', borderRadius: 12, padding: 2 },
+  container: { flex: 1, backgroundColor: '#f5f7fa' },
+
+  // Header
+  header: { backgroundColor: '#1a4c8b', paddingTop: 60, paddingBottom: 30, alignItems: 'center' },
+  photo: { width: 100, height: 100, borderRadius: 50, borderWidth: 3, borderColor: 'white', marginBottom: 12 },
+  photoPlaceholder: { width: 100, height: 100, borderRadius: 50, backgroundColor: '#2e6db4', justifyContent: 'center', alignItems: 'center', borderWidth: 3, borderColor: 'white', marginBottom: 12 },
+  photoEmoji: { fontSize: 44 },
+  cameraIcon: { position: 'absolute', bottom: 12, right: -2, backgroundColor: 'white', borderRadius: 14, padding: 3 },
   cameraIconText: { fontSize: 16 },
-  name: { color: 'white', fontSize: 20, fontWeight: 'bold' },
-  family: { color: '#cce0ff', fontSize: 13, marginTop: 4 },
-  email: { color: '#cce0ff', fontSize: 12, marginTop: 2 },
-  section: { margin: 15 },
-  sectionTitle: { fontSize: 13, fontWeight: 'bold', color: '#888', marginBottom: 8, textTransform: 'uppercase' },
-  detailCard: { backgroundColor: 'white', borderRadius: 10, padding: 15, elevation: 2, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 4 },
-  detailRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#f0f0f0' },
-  detailLabel: { fontSize: 13, color: '#888', fontWeight: '600' },
-  detailValue: { fontSize: 13, color: '#333', flex: 1, textAlign: 'right' },
-  option: { backgroundColor: 'white', padding: 16, borderRadius: 10, flexDirection: 'row', alignItems: 'center', marginBottom: 8, elevation: 1, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 3 },
+  name: { color: 'white', fontSize: 20, fontWeight: 'bold', marginTop: 4 },
+  subtitle: { color: '#cce0ff', fontSize: 13, marginTop: 4 },
+  emailText: { color: '#cce0ff', fontSize: 12, marginTop: 2 },
+
+  // Section
+  section: { marginHorizontal: 15, marginTop: 18 },
+  sectionHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
+  sectionTitle: { fontSize: 13, fontWeight: 'bold', color: '#888', textTransform: 'uppercase', letterSpacing: 0.5 },
+  editLink: { fontSize: 14, color: '#1a4c8b', fontWeight: '600' },
+
+  // Card
+  card: { backgroundColor: 'white', borderRadius: 12, padding: 15, elevation: 2, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 6 },
+
+  // Add button
+  addBtn: { backgroundColor: '#1a4c8b', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+  addBtnText: { color: 'white', fontSize: 13, fontWeight: '600' },
+
+  // Empty state
+  emptyMembers: { backgroundColor: 'white', borderRadius: 12, padding: 20, alignItems: 'center' },
+  emptyMembersText: { color: '#888', fontSize: 14 },
+
+  // Member Card
+  memberCard: { backgroundColor: 'white', borderRadius: 12, padding: 14, marginBottom: 10, elevation: 2, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 6 },
+  memberCardTop: { flexDirection: 'row', alignItems: 'center' },
+  memberPhoto: { width: 52, height: 52, borderRadius: 26, borderWidth: 2, borderColor: '#1a4c8b', marginRight: 12 },
+  memberAvatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#1a4c8b', justifyContent: 'center', alignItems: 'center', marginRight: 12 },
+  memberAvatarText: { color: 'white', fontSize: 22, fontWeight: 'bold' },
+  memberInfo: { flex: 1 },
+  memberName: { fontSize: 15, fontWeight: 'bold', color: '#1a4c8b' },
+  memberRole: { fontSize: 13, color: '#555', marginTop: 2 },
+  memberOccupation: { fontSize: 12, color: '#888', marginTop: 1 },
+  memberActions: { flexDirection: 'row', gap: 6 },
+  memberEditBtn: { backgroundColor: '#eef3fb', padding: 7, borderRadius: 8 },
+  memberEditBtnText: { fontSize: 15 },
+  memberDeleteBtn: { backgroundColor: '#fff0f0', padding: 7, borderRadius: 8 },
+  memberDeleteBtnText: { fontSize: 15 },
+  memberExpanded: { marginTop: 12, paddingTop: 4 },
+
+  // Account options
+  option: { backgroundColor: 'white', padding: 16, borderRadius: 12, flexDirection: 'row', alignItems: 'center', marginBottom: 8, elevation: 1, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 3 },
   optionIcon: { fontSize: 20, marginRight: 12 },
   optionText: { fontSize: 15, color: '#333', flex: 1 },
   arrow: { fontSize: 20, color: '#aaa' },
-  logoutButton: { backgroundColor: '#ff3b30', padding: 16, borderRadius: 10, alignItems: 'center' },
+
+  // Logout
+  logoutButton: { backgroundColor: '#ff3b30', padding: 16, borderRadius: 12, alignItems: 'center', marginBottom: 40 },
   logoutText: { color: 'white', fontSize: 16, fontWeight: 'bold' },
-  modalContainer: { flex: 1, backgroundColor: '#eef6ff' },
+
+  // Modal
+  modalContainer: { flex: 1, backgroundColor: '#f5f7fa' },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, backgroundColor: 'white', borderBottomWidth: 1, borderBottomColor: '#eee', paddingTop: 50 },
   modalTitle: { fontSize: 17, fontWeight: 'bold', color: '#1a4c8b' },
   modalCancel: { fontSize: 16, color: '#888' },
   modalSave: { fontSize: 16, color: '#1a4c8b', fontWeight: 'bold' },
   modalContent: { padding: 20 },
-  modalLabel: { fontSize: 13, fontWeight: '600', color: '#555', marginBottom: 5, marginTop: 15 },
+  modalLabel: { fontSize: 13, fontWeight: '600', color: '#555', marginBottom: 6, marginTop: 14 },
   modalInput: { backgroundColor: 'white', borderRadius: 10, padding: 14, fontSize: 15, borderWidth: 1, borderColor: '#e8ecf4', color: '#333' },
-  memberSection: { marginTop: 20 },
-  memberHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  memberSectionTitle: { fontSize: 15, fontWeight: 'bold', color: '#333' },
-  addMemberButton: { paddingHorizontal: 12, paddingVertical: 6, backgroundColor: '#1a4c8b', borderRadius: 8 },
-  addMemberText: { color: 'white', fontSize: 13, fontWeight: '600' },
-  memberLoading: { marginVertical: 12 },
-  noMembersText: { marginTop: 12, color: '#666', fontSize: 13 },
-  memberRow: { marginTop: 12, backgroundColor: 'white', borderRadius: 10, padding: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderWidth: 1, borderColor: '#e8ecf4' },
-  memberInfo: { flex: 1, paddingRight: 8 },
-  memberName: { fontSize: 14, fontWeight: '700', color: '#333' },
-  memberSubText: { fontSize: 12, color: '#666', marginTop: 2 },
-  memberActions: { flexDirection: 'row', alignItems: 'center' },
-  memberActionText: { fontSize: 13, color: '#1a4c8b', marginLeft: 10 },
-  deleteText: { color: '#ff3b30' },
+
+  // Roles
+  rolesContainer: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
+  roleBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: 'white', borderWidth: 2, borderColor: '#ddd' },
+  roleBtnSelected: { backgroundColor: '#1a4c8b', borderColor: '#1a4c8b' },
+  roleBtnText: { fontSize: 13, color: '#555' },
+  roleBtnTextSelected: { color: 'white', fontWeight: 'bold' },
+
+  // Member Photo Picker
+  memberPhotoPicker: { alignSelf: 'center', marginBottom: 10, marginTop: 5 },
+  memberPhotoPreview: { width: 90, height: 90, borderRadius: 45, borderWidth: 3, borderColor: '#1a4c8b' },
+  memberPhotoPlaceholder: { width: 90, height: 90, borderRadius: 45, backgroundColor: '#eef3fb', justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: '#1a4c8b', borderStyle: 'dashed' },
+  memberPhotoPlaceholderText: { fontSize: 28 },
+  memberPhotoPlaceholderLabel: { fontSize: 11, color: '#888', marginTop: 2 },
 });

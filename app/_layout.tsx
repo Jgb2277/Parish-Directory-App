@@ -1,11 +1,11 @@
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import 'react-native-reanimated';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { onAuthStateChanged } from 'firebase/auth';
 import { useEffect, useState } from 'react';
 import { ImageBackground, StyleSheet, View } from 'react-native';
-import { onAuthStateChanged } from 'firebase/auth';
+import 'react-native-reanimated';
 import { auth } from '../firebaseConfig';
 
 function ChurchHeaderBackground() {
@@ -221,6 +221,16 @@ export default function RootLayout() {
   name="help" 
   options={{ 
     title: 'Need Help?',
+    headerBackTitle: 'Back',
+    headerStyle: { backgroundColor: '#1a4c8b' },
+    headerTintColor: 'white',
+    headerShadowVisible: false,
+  }} 
+/>
+<Stack.Screen 
+  name="adminscreens/managecontacts" 
+  options={{ 
+    title: 'Manage Contacts',
     headerBackTitle: 'Back',
     headerStyle: { backgroundColor: '#1a4c8b' },
     headerTintColor: 'white',

@@ -1,10 +1,9 @@
-import { StyleSheet, Text, View, ScrollView, TouchableOpacity, FlatList, Alert, ActivityIndicator, ImageBackground } from 'react-native';
-import { useState, useEffect } from 'react';
-import { collection, getDocs, doc, updateDoc, query, where } from 'firebase/firestore';
-import { db } from '../firebaseConfig';
-import { signOut } from 'firebase/auth';
-import { auth } from '../firebaseConfig';
 import { useRouter } from 'expo-router';
+import { signOut } from 'firebase/auth';
+import { collection, doc, getDocs, query, updateDoc, where } from 'firebase/firestore';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, ImageBackground, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { auth, db } from '../firebaseConfig';
 
 export default function AdminScreen() {
   const [pendingUsers, setPendingUsers] = useState<any[]>([]);
@@ -138,6 +137,12 @@ export default function AdminScreen() {
   onPress={() => router.push('/adminscreens/manageofficials')}
 >
   <Text style={styles.actionText}>👤 Manage Church Officials</Text>
+</TouchableOpacity>
+<TouchableOpacity
+  style={styles.actionCard}
+  onPress={() => router.push('/adminscreens/managecontacts')}
+>
+  <Text style={styles.actionText}>📞 Manage Help Contacts</Text>
 </TouchableOpacity>
 
 
