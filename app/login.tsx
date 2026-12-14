@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { signInWithEmailAndPassword } from 'firebase/auth';
+import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { useState } from 'react';
 import {
   Alert,
@@ -17,7 +18,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppButton } from '@/components/ui/AppButton';
 import { Theme } from '@/constants/theme';
-import { auth } from '../firebaseConfig';
+import { auth, db } from '../firebaseConfig';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
@@ -37,7 +38,32 @@ export default function LoginScreen() {
 
     setLoading(true);
     try {
-      await signInWithEmailAndPassword(auth, trimmedEmail, password);
+      const userCredential = await signInWithEmailAndPassword(auth, trimmedEmail, password);
+      const signedInUser = userCredential.user;
+
+      try {
+        const userDoc = await getDoc(doc(db, 'users', signedInUser.uid));
+        if (userDoc.exists()) {
+          const userData = userDoc.data();
+          if (userData?.role !== 'admin' && userData?.status === 'pending') {
+            if (!signedInUser.emailVerified) {
+              router.replace('/verifyemail' as any);
+              return;
+            }
+            if (userData?.emailVerified !== true) {
+              try {
+                await updateDoc(doc(db, 'users', signedInUser.uid), {
+                  emailVerified: true,
+                });
+              } catch {}
+            }
+            router.replace('/pending');
+            return;
+          }
+        }
+      } catch {
+        // Root auth listener handles routing cleanly if profile lookup is deferred
+      }
     } catch {
       Alert.alert('Login Failed', 'Invalid email or password');
     } finally {

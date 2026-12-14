@@ -587,7 +587,34 @@ export default function AdminScreen() {
                       const isProcessing = processingUserId === user.id;
                       return (
                         <GroupedCard key={user.id} style={styles.requestCard}>
-                          <Text style={styles.requestTitle}>{user.fullName}</Text>
+                          <View style={styles.requestHeaderRow}>
+                            <Text style={[styles.requestTitle, styles.requestTitleFlex]}>
+                              {user.fullName}
+                            </Text>
+                            {user.emailVerified === true ? (
+                              <View style={[styles.verifyPill, styles.verifyPillSuccess]}>
+                                <Ionicons
+                                  name="checkmark-circle"
+                                  size={13}
+                                  color={Theme.colors.success}
+                                />
+                                <Text style={[styles.verifyPillText, styles.verifyPillTextSuccess]}>
+                                  Email Verified
+                                </Text>
+                              </View>
+                            ) : user.emailVerified === false ? (
+                              <View style={[styles.verifyPill, styles.verifyPillWarning]}>
+                                <Ionicons
+                                  name="alert-circle-outline"
+                                  size={13}
+                                  color={Theme.colors.warning}
+                                />
+                                <Text style={[styles.verifyPillText, styles.verifyPillTextWarning]}>
+                                  Email Unverified
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
 
                           <View style={styles.metaList}>
                             <View style={styles.metaRow}>
@@ -924,6 +951,41 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: Theme.colors.textPrimary,
     marginBottom: Theme.spacing.sm,
+  },
+  requestHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Theme.spacing.sm,
+    marginBottom: Theme.spacing.sm,
+  },
+  requestTitleFlex: {
+    flex: 1,
+    marginBottom: 0,
+  },
+  verifyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: Theme.radius.full,
+  },
+  verifyPillSuccess: {
+    backgroundColor: Theme.colors.successSoft,
+  },
+  verifyPillWarning: {
+    backgroundColor: Theme.colors.warningSoft,
+  },
+  verifyPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  verifyPillTextSuccess: {
+    color: Theme.colors.success,
+  },
+  verifyPillTextWarning: {
+    color: Theme.colors.warning,
   },
   metaList: {
     gap: 6,

@@ -48,6 +48,7 @@ export default function RootLayout() {
     if (loading) return;
 
     const inPending = segments[0] === 'pending';
+    const inVerifyEmail = (segments[0] as string) === 'verifyemail';
     const inLogin = segments[0] === 'login';
     const inRegister = segments[0] === 'register';
     const inForgotPassword = segments[0] === 'forgotpassword';
@@ -67,7 +68,7 @@ export default function RootLayout() {
 
     const checkUserStatus = async () => {
       try {
-        const { doc, getDoc } = await import('firebase/firestore');
+        const { doc, getDoc, updateDoc } = await import('firebase/firestore');
         const { db } = await import('../firebaseConfig');
 
         const userDoc = await getDoc(doc(db, 'users', user.uid));
@@ -85,15 +86,35 @@ export default function RootLayout() {
         }
 
         const userData = userDoc.data();
-        const isAdmin = userData?.role === 'admin' && userData?.status === 'approved';
+        const isAdminRole = userData?.role === 'admin';
+        const isAdmin = isAdminRole && userData?.status === 'approved';
         const status = userData?.status;
 
         if (status === 'pending') {
-          if (!inPending) {
-            setRouteReady(false);
-            router.replace('/pending');
+          const needsEmailVerification = !isAdminRole && !user.emailVerified;
+          if (needsEmailVerification) {
+            if (!inVerifyEmail) {
+              setRouteReady(false);
+              router.replace('/verifyemail' as any);
+            } else {
+              setRouteReady(true);
+            }
           } else {
-            setRouteReady(true);
+            if (!isAdminRole && user.emailVerified && userData?.emailVerified !== true) {
+              try {
+                await updateDoc(doc(db, 'users', user.uid), {
+                  emailVerified: true,
+                });
+              } catch (syncErr) {
+                console.warn('Unable to sync emailVerified field:', syncErr);
+              }
+            }
+            if (!inPending) {
+              setRouteReady(false);
+              router.replace('/pending');
+            } else {
+              setRouteReady(true);
+            }
           }
         } else if (status === 'rejected') {
           if (!inLogin && !inForgotPassword) {
@@ -110,7 +131,7 @@ export default function RootLayout() {
             return;
           }
 
-          if (inLogin || inRegister || inPending || inForgotPassword) {
+          if (inLogin || inRegister || inPending || inVerifyEmail || inForgotPassword) {
             setRouteReady(false);
             router.replace('/(tabs)');
           } else {
@@ -173,6 +194,7 @@ export default function RootLayout() {
         <Stack.Screen name="events" options={{ title: '', ...commonHeaderOptions }} />
         <Stack.Screen name="announcements" options={{ title: '', ...commonHeaderOptions }} />
         <Stack.Screen name="pending" options={{ headerShown: false }} />
+        <Stack.Screen name="verifyemail" options={{ headerShown: false }} />
         <Stack.Screen name="admin" options={{ headerShown: false }} />
         <Stack.Screen name="forgotpassword" options={{ headerShown: false }} />
         <Stack.Screen
