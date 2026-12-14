@@ -36,6 +36,7 @@ export default function AdminScreen() {
   const [loadingLocationRequests, setLoadingLocationRequests] = useState(true);
   const [locationLoadError, setLocationLoadError] = useState<string | null>(null);
   const [processingUserId, setProcessingUserId] = useState<string | null>(null);
+  const [approvingUserId, setApprovingUserId] = useState<string | null>(null);
   const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const router = useRouter();
@@ -122,7 +123,8 @@ export default function AdminScreen() {
   }
 
   async function handleApprove(userId: string) {
-    if (processingUserId === userId) return;
+    if (approvingUserId || processingUserId === userId) return;
+    setApprovingUserId(userId);
     setProcessingUserId(userId);
     try {
       console.log('========== APPROVING USER ==========');
@@ -224,27 +226,35 @@ export default function AdminScreen() {
         }
       }
 
-      // Add user as family member
-      const memberRef = await addDoc(
-        collection(db, 'members'),
-        {
-          familyId: familyId,
-          fullName: userData.fullName,
-          baptismName: userData.baptismName || '',
-          role: userData.roleInFamily || 'Member',
-          gender: userData.gender || '',
-          dob: userData.dob || '',
-          marriageDate: userData.marriageDate || '',
-          occupation: userData.occupation || '',
-          phone: userData.phone || '',
-          email: userData.email || '',
-          userId: userId,
-          churchId: userData.churchId || DEFAULT_CHURCH_ID,
-          createdAt: new Date().toISOString(),
-        }
+      // Add user as family member (prevent duplicate member creation on retries)
+      const existingMemberSnap = await getDocs(
+        query(collection(db, 'members'), where('userId', '==', userId))
       );
 
-      console.log('✅ MEMBER CREATED:', memberRef.id);
+      if (!existingMemberSnap.empty) {
+        console.log('✅ EXISTING MEMBER REUSED:', existingMemberSnap.docs[0].id);
+      } else {
+        const memberRef = await addDoc(
+          collection(db, 'members'),
+          {
+            familyId: familyId,
+            fullName: userData.fullName,
+            baptismName: userData.baptismName || '',
+            role: userData.roleInFamily || 'Member',
+            gender: userData.gender || '',
+            dob: userData.dob || '',
+            marriageDate: userData.marriageDate || '',
+            occupation: userData.occupation || '',
+            phone: userData.phone || '',
+            email: userData.email || '',
+            userId: userId,
+            churchId: userData.churchId || DEFAULT_CHURCH_ID,
+            createdAt: new Date().toISOString(),
+          }
+        );
+
+        console.log('✅ MEMBER CREATED:', memberRef.id);
+      }
 
       // Approve user
       await updateDoc(doc(db, 'users', userId), {
@@ -284,6 +294,7 @@ export default function AdminScreen() {
         'Failed to approve user. Check the console for details.'
       );
     } finally {
+      setApprovingUserId(null);
       setProcessingUserId(null);
     }
   }
@@ -648,12 +659,12 @@ export default function AdminScreen() {
 
                           <View style={styles.actionRow}>
                             <AppButton
-                              label="Approve"
+                              label={approvingUserId === user.id ? 'Approving...' : 'Approve'}
                               icon="checkmark-outline"
                               variant="primary"
                               size="sm"
-                              loading={isProcessing}
-                              disabled={isProcessing}
+                              loading={approvingUserId === user.id || isProcessing}
+                              disabled={approvingUserId === user.id || isProcessing}
                               onPress={() => handleApprove(user.id)}
                               style={styles.actionButtonFlex}
                             />

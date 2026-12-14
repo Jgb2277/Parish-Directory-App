@@ -168,7 +168,13 @@ export default function ProfileScreen() {
   // ─── Fetch user + family data ──────────────
   async function fetchUserData(targetUser = auth.currentUser) {
     try {
-      const user = targetUser;
+      let user = targetUser;
+      if (!user) {
+        if (typeof (auth as any).authStateReady === 'function') {
+          await (auth as any).authStateReady();
+          user = auth.currentUser;
+        }
+      }
       if (!user) {
         setUserData(null);
         return;
@@ -655,8 +661,8 @@ export default function ProfileScreen() {
       setConfirmPassword('');
       Alert.alert('Success', 'Password changed successfully');
     } catch (error: any) {
-      if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
-        Alert.alert('Error', 'Current password is incorrect');
+      if (error?.code === 'auth/wrong-password' || error?.code === 'auth/invalid-credential') {
+        Alert.alert('Error', 'Current password is incorrect.');
       } else {
         Alert.alert('Error', 'Failed to change password');
       }

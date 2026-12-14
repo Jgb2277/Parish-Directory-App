@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Marth Mariam Church",
+    "name": "Marth Mariam Forane Church",
     "slug": "marthmariamchurch",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -9,7 +9,11 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.marthmariamchurch.directory"
+      "bundleIdentifier": "com.marthmariamchurch.directory",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Allow Marth Mariam Forane Church to access your photo library to upload family and profile photos.",
+        "NSCameraUsageDescription": "Allow Marth Mariam Forane Church to use your camera to take family and profile photos."
+      }
     },
     "android": {
       "adaptiveIcon": {

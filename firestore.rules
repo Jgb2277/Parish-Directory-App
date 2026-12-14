@@ -101,8 +101,10 @@ service cloud.firestore {
 
     // ─── 4. Families Collection ───────────────────────────────────────
     match /families/{familyId} {
-      // Only approved parishioners can read the parish family directory
-      allow read: if isApprovedUser();
+      // Single-document reads enforce church isolation; collection queries remain
+      // scoped to approved users until directory queries filter by churchId.
+      allow get: if isApprovedUser() && isSameChurch(resource.data);
+      allow list: if isApprovedUser();
 
       // Only admins can create or delete entire families within their church
       allow create: if isAdmin() && (!('churchId' in request.resource.data) || request.resource.data.churchId == getChurchId());
@@ -116,8 +118,10 @@ service cloud.firestore {
 
     // ─── 5. Members Collection ────────────────────────────────────────
     match /members/{memberId} {
-      // Only approved parishioners can view member rosters
-      allow read: if isApprovedUser();
+      // Single-document reads enforce church isolation; collection queries remain
+      // scoped to approved users until member queries filter by churchId.
+      allow get: if isApprovedUser() && isSameChurch(resource.data);
+      allow list: if isApprovedUser();
 
       // Admins can manage all members. Parishioners can only add, edit, or delete
       // members belonging strictly to their own assigned familyId.

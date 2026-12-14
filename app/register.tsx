@@ -277,7 +277,7 @@ export default function RegisterScreen() {
   }
 
   async function handleRegister() {
-    const trimmedEmail = email.trim();
+    const trimmedEmail = email.trim().toLowerCase();
     const trimmedFamilyName = familyName.trim();
     if (
       !fullName ||
@@ -291,6 +291,15 @@ export default function RegisterScreen() {
       Alert.alert(
         'Error',
         'Please fill all required fields and select your ward and unit'
+      );
+      return;
+    }
+
+    const phoneDigits = phone.replace(/\D/g, '');
+    if (phoneDigits.length < 7 || phoneDigits.length > 15) {
+      Alert.alert(
+        'Invalid Phone Number',
+        'Please enter a valid phone number with at least 7 digits.'
       );
       return;
     }

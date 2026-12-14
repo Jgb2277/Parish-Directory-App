@@ -19,11 +19,19 @@ function evaluateAdminStatus(userDocExists, userData, error = null) {
 /**
  * Route authorization evaluator matching app/_layout.tsx
  */
-function evaluateRouteAccess({ user, userDocExists, userData, currentSegment, error = null }) {
+function evaluateRouteAccess({
+  user,
+  userDocExists,
+  userData,
+  currentSegment,
+  error = null,
+  emailVerified = true,
+}) {
   const inLogin = currentSegment === 'login';
   const inRegister = currentSegment === 'register';
   const inForgotPassword = currentSegment === 'forgotpassword';
   const inPending = currentSegment === 'pending';
+  const inVerifyEmail = currentSegment === 'verifyemail';
   const isAdminRoute = currentSegment === 'admin' || currentSegment === 'adminscreens';
 
   if (!user) {
@@ -37,28 +45,36 @@ function evaluateRouteAccess({ user, userDocExists, userData, currentSegment, er
   }
 
   if (!userDocExists || !userData) {
-    if (!inLogin && !inRegister && !inForgotPassword) return { allowed: false, redirect: '/login' };
+    if (!inLogin && !inRegister && !inForgotPassword && !inVerifyEmail) {
+      return { allowed: false, redirect: '/login' };
+    }
     return { allowed: true };
   }
 
-  const isAdmin = userData.role === 'admin' && userData.status === 'approved';
+  const isAdminRole = userData.role === 'admin';
+  const isAdmin = isAdminRole && userData.status === 'approved';
   const status = userData.status;
 
   if (status === 'pending') {
+    const needsEmailVerification = !isAdminRole && !emailVerified;
+    if (needsEmailVerification) {
+      if (!inVerifyEmail) return { allowed: false, redirect: '/verifyemail' };
+      return { allowed: true };
+    }
     if (!inPending) return { allowed: false, redirect: '/pending' };
     return { allowed: true };
   }
 
   if (status === 'rejected') {
-    if (!inLogin) return { allowed: false, redirect: '/login' };
-    return { allowed: true };
+    if (inRegister || inLogin || inForgotPassword) return { allowed: true };
+    return { allowed: false, redirect: '/login' };
   }
 
   if (status === 'approved') {
     if (isAdminRoute && !isAdmin) {
       return { allowed: false, redirect: '/(tabs)' };
     }
-    if (inLogin || inRegister || inPending || inForgotPassword) {
+    if (inLogin || inRegister || inPending || inVerifyEmail || inForgotPassword) {
       return { allowed: false, redirect: '/(tabs)' };
     }
     return { allowed: true };
@@ -68,6 +84,33 @@ function evaluateRouteAccess({ user, userDocExists, userData, currentSegment, er
     return { allowed: false, redirect: '/login' };
   }
   return { allowed: true };
+}
+
+/**
+ * Pure user-document update evaluator matching firestore.rules `users/{userId}` `allow update`
+ */
+function canOwnerUpdateUserDoc(actorUid, targetUid, resourceData, requestData, tokenEmailVerified = false) {
+  if (!actorUid || actorUid !== targetUid) return false;
+
+  const sameFamily = (requestData.familyId ?? null) === (resourceData.familyId ?? null);
+  const sameChurch = (requestData.churchId ?? null) === (resourceData.churchId ?? null);
+  const sameCreatedAt = (requestData.createdAt ?? null) === (resourceData.createdAt ?? null);
+  if (!sameFamily || !sameChurch || !sameCreatedAt) return false;
+
+  const normalProfileUpdate =
+    requestData.role === resourceData.role &&
+    requestData.status === resourceData.status &&
+    ((requestData.emailVerified ?? null) === (resourceData.emailVerified ?? null) ||
+      (requestData.emailVerified === true && tokenEmailVerified === true));
+
+  const rejectedReapply =
+    resourceData.status === 'rejected' &&
+    requestData.status === 'pending' &&
+    requestData.role === 'user' &&
+    !('familyId' in requestData) &&
+    ((requestData.emailVerified ?? false) === false || tokenEmailVerified === true);
+
+  return normalProfileUpdate || rejectedReapply;
 }
 
 test('Security Case 1: A user with no Firestore profile is never an admin', () => {
@@ -180,4 +223,123 @@ test('Security Case 5: Authentication loading or Firestore errors never grant el
   });
   assert.equal(routeAccessOnError.allowed, false);
   assert.equal(routeAccessOnError.redirect, '/(tabs)');
+});
+
+test('Security Case 6: Admin and approved users bypass email verification gating when emailVerified is false', () => {
+  const adminRoute = evaluateRouteAccess({
+    user: { uid: 'admin-legacy' },
+    userDocExists: true,
+    userData: { role: 'admin', status: 'approved' },
+    currentSegment: 'admin',
+    emailVerified: false,
+  });
+  assert.equal(adminRoute.allowed, true);
+
+  const approvedUserRoute = evaluateRouteAccess({
+    user: { uid: 'parishioner-legacy' },
+    userDocExists: true,
+    userData: { role: 'user', status: 'approved' },
+    currentSegment: '(tabs)',
+    emailVerified: false,
+  });
+  assert.equal(approvedUserRoute.allowed, true);
+});
+
+test('Security Case 7: Pending non-admin users route to /verifyemail until emailVerified becomes true', () => {
+  const unverifiedPending = evaluateRouteAccess({
+    user: { uid: 'new-user-1' },
+    userDocExists: true,
+    userData: { role: 'user', status: 'pending' },
+    currentSegment: 'pending',
+    emailVerified: false,
+  });
+  assert.equal(unverifiedPending.allowed, false);
+  assert.equal(unverifiedPending.redirect, '/verifyemail');
+
+  const stayOnVerify = evaluateRouteAccess({
+    user: { uid: 'new-user-1' },
+    userDocExists: true,
+    userData: { role: 'user', status: 'pending' },
+    currentSegment: 'verifyemail',
+    emailVerified: false,
+  });
+  assert.equal(stayOnVerify.allowed, true);
+
+  const verifiedPending = evaluateRouteAccess({
+    user: { uid: 'new-user-1' },
+    userDocExists: true,
+    userData: { role: 'user', status: 'pending' },
+    currentSegment: 'verifyemail',
+    emailVerified: true,
+  });
+  assert.equal(verifiedPending.allowed, false);
+  assert.equal(verifiedPending.redirect, '/pending');
+});
+
+test('Security Case 8: Rejected user re-application to pending is allowed while self-escalation to approved is blocked', () => {
+  const baseRejected = {
+    role: 'user',
+    status: 'rejected',
+    churchId: 'thuruthy-marth-mariam',
+    createdAt: '2026-10-01T00:00:00.000Z',
+    emailVerified: false,
+  };
+
+  const validReapply = canOwnerUpdateUserDoc(
+    'u-1',
+    'u-1',
+    baseRejected,
+    {
+      role: 'user',
+      status: 'pending',
+      churchId: 'thuruthy-marth-mariam',
+      createdAt: '2026-10-01T00:00:00.000Z',
+      emailVerified: false,
+    },
+    false
+  );
+  assert.equal(validReapply, true);
+
+  const selfApproveAttempt = canOwnerUpdateUserDoc(
+    'u-1',
+    'u-1',
+    baseRejected,
+    {
+      role: 'user',
+      status: 'approved',
+      churchId: 'thuruthy-marth-mariam',
+      createdAt: '2026-10-01T00:00:00.000Z',
+    },
+    true
+  );
+  assert.equal(selfApproveAttempt, false);
+
+  const roleEscalationAttempt = canOwnerUpdateUserDoc(
+    'u-1',
+    'u-1',
+    baseRejected,
+    {
+      role: 'admin',
+      status: 'pending',
+      churchId: 'thuruthy-marth-mariam',
+      createdAt: '2026-10-01T00:00:00.000Z',
+    },
+    true
+  );
+  assert.equal(roleEscalationAttempt, false);
+
+  const familyTamperAttempt = canOwnerUpdateUserDoc(
+    'u-1',
+    'u-1',
+    baseRejected,
+    {
+      role: 'user',
+      status: 'pending',
+      familyId: 'stolen-family-id',
+      churchId: 'thuruthy-marth-mariam',
+      createdAt: '2026-10-01T00:00:00.000Z',
+    },
+    true
+  );
+  assert.equal(familyTamperAttempt, false);
 });
