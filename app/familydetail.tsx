@@ -1,6 +1,15 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -20,6 +29,7 @@ import { SectionHeader } from '@/components/ui/SectionHeader';
 import { StateMessage } from '@/components/ui/StateMessage';
 import { Theme } from '@/constants/theme';
 import { db } from '../firebaseConfig';
+import { useIsAdmin } from '../hooks/useIsAdmin';
 import { sortMembers } from '../utils/sort';
 
 function isHeadMember(member: any): boolean {
@@ -32,11 +42,13 @@ function isHeadMember(member: any): boolean {
 
 export default function FamilyDetailScreen() {
   const { familyId, familyName } = useLocalSearchParams();
+  const { isAdmin } = useIsAdmin();
   const insets = useSafeAreaInsets();
   const [family, setFamily] = useState<any>(null);
   const [members, setMembers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [deletingMemberId, setDeletingMemberId] = useState<string | null>(null);
 
   const rawFamilyName = Array.isArray(familyName) ? familyName[0] : familyName;
   const headerTitle =
@@ -127,6 +139,53 @@ export default function FamilyDetailScreen() {
     } catch {
       Alert.alert('Email', `Unable to open email client for ${email}`);
     }
+  }
+
+  function handleRemoveMember(member: any) {
+    if (!isAdmin || !member?.id || deletingMemberId === member.id) return;
+    const memberName = member.fullName || member.name || 'this member';
+    const targetFamilyName = family?.familyName || headerTitle || 'this family';
+
+    Alert.alert(
+      'Remove Member',
+      `Remove ${memberName} from ${targetFamilyName}?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            setDeletingMemberId(member.id);
+            try {
+              await deleteDoc(doc(db, 'members', member.id));
+
+              const nextCount = Math.max(
+                0,
+                (typeof family?.memberCount === 'number'
+                  ? family.memberCount
+                  : members.length) - 1
+              );
+
+              if (family?.id) {
+                await updateDoc(doc(db, 'families', family.id), {
+                  memberCount: nextCount,
+                });
+              }
+
+              setMembers((prev) => prev.filter((m) => m.id !== member.id));
+              setFamily((prev: any) =>
+                prev ? { ...prev, memberCount: nextCount } : prev
+              );
+            } catch (error: any) {
+              console.warn('Error removing member:', error?.code, error?.message, error);
+              Alert.alert('Error', error?.message || 'Failed to remove member.');
+            } finally {
+              setDeletingMemberId(null);
+            }
+          },
+        },
+      ]
+    );
   }
 
   const familyInitial = family?.familyName
@@ -309,19 +368,43 @@ export default function FamilyDetailScreen() {
                           ) : null}
                         </View>
 
-                        {member.phone ? (
-                          <Pressable
-                            onPress={() => callPhone(member.phone)}
-                            hitSlop={4}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Call ${memberName}`}
-                            style={({ pressed }) => [
-                              styles.memberCallBtn,
-                              pressed && styles.memberCallBtnPressed,
-                            ]}
-                          >
-                            <Ionicons name="call-outline" size={18} color={Theme.colors.accent} />
-                          </Pressable>
+                        {(member.phone || isAdmin) ? (
+                          <View style={styles.memberActionsRow}>
+                            {member.phone ? (
+                              <Pressable
+                                onPress={() => callPhone(member.phone)}
+                                hitSlop={4}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Call ${memberName}`}
+                                style={({ pressed }) => [
+                                  styles.memberCallBtn,
+                                  pressed && styles.memberCallBtnPressed,
+                                ]}
+                              >
+                                <Ionicons name="call-outline" size={18} color={Theme.colors.accent} />
+                              </Pressable>
+                            ) : null}
+
+                            {isAdmin ? (
+                              <Pressable
+                                onPress={() => handleRemoveMember(member)}
+                                disabled={deletingMemberId === member.id}
+                                hitSlop={4}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Remove ${memberName}`}
+                                style={({ pressed }) => [
+                                  styles.memberDeleteBtn,
+                                  pressed && styles.memberDeleteBtnPressed,
+                                ]}
+                              >
+                                {deletingMemberId === member.id ? (
+                                  <ActivityIndicator size="small" color={Theme.colors.danger} />
+                                ) : (
+                                  <Ionicons name="trash-outline" size={18} color={Theme.colors.danger} />
+                                )}
+                              </Pressable>
+                            ) : null}
+                          </View>
                         ) : null}
                       </View>
                       {index < members.length - 1 ? <View style={styles.insetDivider} /> : null}
@@ -497,6 +580,24 @@ const styles = StyleSheet.create({
   memberCallBtnPressed: {
     backgroundColor: Theme.colors.accentSoft,
     borderColor: Theme.colors.accent,
+  },
+  memberActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Theme.spacing.xs,
+  },
+  memberDeleteBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Theme.colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(200, 90, 84, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  memberDeleteBtnPressed: {
+    opacity: 0.72,
   },
   insetDivider: {
     height: 1,

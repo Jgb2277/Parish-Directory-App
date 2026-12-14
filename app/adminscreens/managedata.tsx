@@ -170,8 +170,34 @@ export default function ManageDataScreen() {
 
       if (!memberSnapshot.empty) {
         Alert.alert(
-          'Cannot Delete Family',
-          `${familyName} currently has ${memberSnapshot.size} registered member(s).\n\nPlease remove all members from this family before deleting.`
+          'Delete Family & Members?',
+          `${familyName} currently has ${memberSnapshot.size} registered member(s). Deleting this family will permanently remove the family and all ${memberSnapshot.size} member record(s).`,
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Delete All',
+              style: 'destructive',
+              onPress: async () => {
+                try {
+                  await Promise.all(memberSnapshot.docs.map((m) => deleteDoc(m.ref)));
+                  await deleteDoc(doc(db, 'families', familyId));
+                  try {
+                    await deleteDoc(doc(db, 'familyDirectoryIndex', familyId));
+                  } catch (idxErr) {
+                    console.warn('familyDirectoryIndex delete skipped:', idxErr);
+                  }
+                  setFamilies(prev => prev.filter(f => f.id !== familyId));
+                  Alert.alert(
+                    'Done',
+                    `${familyName} and all ${memberSnapshot.size} member(s) deleted.`
+                  );
+                } catch (err: any) {
+                  console.warn('Error cascade-deleting family:', err?.code, err?.message, err);
+                  Alert.alert('Error', err?.message || 'Failed to delete family and members');
+                }
+              },
+            },
+          ]
         );
         return;
       }
