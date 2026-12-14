@@ -1,9 +1,12 @@
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DarkThemeColors } from '../constants/theme';
+import { GroupedCard, ListRow } from '@/components/ui/GroupedCard';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { StateMessage } from '@/components/ui/StateMessage';
+import { Theme } from '@/constants/theme';
 import { db } from '../firebaseConfig';
 import { sortFamiliesAlphabetical } from '../utils/sort';
 
@@ -13,15 +16,22 @@ export default function FamiliesScreen() {
   const { unitId, unitName, wardName } = useLocalSearchParams();
   const [families, setFamilies] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const displayUnitName = typeof unitName === 'string' ? decodeURIComponent(unitName) : (unitName || 'Unit');
-  const displayWardName = typeof wardName === 'string' ? decodeURIComponent(wardName) : (wardName || '');
+  const rawUnitName = Array.isArray(unitName) ? unitName[0] : unitName;
+  const rawWardName = Array.isArray(wardName) ? wardName[0] : wardName;
+  const displayUnitName =
+    typeof rawUnitName === 'string' ? decodeURIComponent(rawUnitName) : 'Families';
+  const displayWardName =
+    typeof rawWardName === 'string' ? decodeURIComponent(rawWardName) : 'Parish families';
 
   useEffect(() => {
     fetchFamilies();
   }, []);
 
   async function fetchFamilies() {
+    setLoadError(null);
+    setLoading(true);
     try {
       const id = Array.isArray(unitId) ? unitId[0] : unitId;
 
@@ -32,184 +42,141 @@ export default function FamiliesScreen() {
 
       const snapshot = await getDocs(q);
 
-      const data = snapshot.docs.map(doc => ({
+      const data = snapshot.docs.map((doc) => ({
         id: doc.id,
-        ...doc.data()
+        ...doc.data(),
       }));
 
       setFamilies(sortFamiliesAlphabetical(data));
-
-    } catch (error) {
-      console.log('FAMILY ERROR:', error);
+    } catch (error: any) {
+      console.warn('FAMILY ERROR:', error?.code, error?.message, error);
+      setLoadError(error?.message || 'Failed to load families.');
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
-      showsVerticalScrollIndicator={false}
-    >
-      <View style={[styles.header, { paddingTop: Math.max(insets.top, 20) + 52 }]}>
-        <Text style={styles.title} numberOfLines={1}>{displayUnitName}</Text>
-        {displayWardName ? (
-          <Text style={styles.subtitle} numberOfLines={1}>{displayWardName}</Text>
-        ) : null}
-      </View>
+    <View style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
 
-      {loading ? (
-        <ActivityIndicator size="large" color={DarkThemeColors.primaryLight} style={{ marginTop: 40 }} />
-      ) : families.length === 0 ? (
-        <View style={styles.emptyState}>
-          <Text style={styles.emptyText}>No families registered in this unit</Text>
-        </View>
-      ) : (
-        <View style={styles.list}>
-          {families.map((family) => (
-            <TouchableOpacity
-              key={family.id}
-              style={styles.card}
-              onPress={() => router.push(`/familydetail?familyId=${family.id}&familyName=${encodeURIComponent(family.familyName)}`)}
-              activeOpacity={0.75}
-            >
-              <View style={styles.cardLeft}>
-                <View style={styles.iconWrap}>
-                  <Text style={styles.iconText}>👨‍👩‍👧</Text>
-                </View>
-                <View style={styles.cardTextWrap}>
-                  <Text style={styles.familyName} numberOfLines={1}>{family.familyName}</Text>
-                  {family.houseName ? (
-                    <Text style={styles.houseName} numberOfLines={1}>{family.houseName}</Text>
-                  ) : null}
-                </View>
-              </View>
+      <ScreenHeader
+        title={displayUnitName || 'Families'}
+        subtitle={displayWardName || 'Parish families'}
+        showBack
+      />
 
-              <View style={styles.cardRight}>
-                <View style={styles.memberBadge}>
-                  <Text style={styles.memberBadgeText}>{family.memberCount ?? 0} {Number(family.memberCount) === 1 ? 'member' : 'members'}</Text>
-                </View>
-                <Text style={styles.arrow}>›</Text>
-              </View>
-            </TouchableOpacity>
-          ))}
-        </View>
-      )}
-    </ScrollView>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom, Theme.spacing.lg) + 20 },
+        ]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {loading ? (
+          <View style={styles.centerLoader}>
+            <ActivityIndicator size="large" color={Theme.colors.accent} />
+          </View>
+        ) : loadError ? (
+          <StateMessage
+            tone="error"
+            icon="alert-circle-outline"
+            title="Unable to Load Families"
+            message={loadError}
+            actionLabel="Retry"
+            onAction={fetchFamilies}
+          />
+        ) : families.length === 0 ? (
+          <StateMessage
+            icon="people-outline"
+            title="No Families Registered"
+            message="No families are currently registered in this unit."
+          />
+        ) : (
+          <GroupedCard>
+            {families.map((family, index) => {
+              const count = Number(family.memberCount ?? 0);
+              const memberText = `${count} ${count === 1 ? 'member' : 'members'}`;
+              const subtitle = family.houseName
+                ? `${family.houseName} · ${memberText}`
+                : memberText;
+              const initial = family.familyName
+                ? String(family.familyName).trim().charAt(0).toUpperCase()
+                : '?';
+
+              return (
+                <ListRow
+                  key={family.id}
+                  title={family.familyName}
+                  subtitle={subtitle}
+                  showChevron
+                  isLast={index === families.length - 1}
+                  leading={
+                    family.photoUrl ? (
+                      <Image
+                        source={{ uri: family.photoUrl }}
+                        style={styles.avatarImage}
+                      />
+                    ) : (
+                      <View style={styles.avatarFallback}>
+                        <Text style={styles.avatarInitial}>{initial}</Text>
+                      </View>
+                    )
+                  }
+                  onPress={() =>
+                    router.push({
+                      pathname: '/familydetail',
+                      params: { familyId: family.id, familyName: family.familyName },
+                    })
+                  }
+                />
+              );
+            })}
+          </GroupedCard>
+        )}
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: Theme.colors.bg,
+  },
   container: {
     flex: 1,
-    backgroundColor: DarkThemeColors.background,
+    backgroundColor: Theme.colors.bg,
   },
-  header: {
-    backgroundColor: '#0a1628',
-    paddingBottom: 24,
-    paddingHorizontal: 20,
+  content: {
+    padding: Theme.spacing.lg,
+  },
+  centerLoader: {
+    paddingVertical: Theme.spacing.xxl,
+    alignItems: 'center',
+  },
+  avatarImage: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 1,
+    borderColor: Theme.colors.borderStrong,
+  },
+  avatarFallback: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
     alignItems: 'center',
     justifyContent: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: DarkThemeColors.surfaceBorder,
   },
-  title: {
-    color: DarkThemeColors.textWhite,
-    fontSize: 22,
-    fontWeight: '800',
-    textAlign: 'center',
-    letterSpacing: 0.3,
-  },
-  subtitle: {
-    color: '#93c5fd',
-    fontSize: 14,
-    marginTop: 4,
-    textAlign: 'center',
-    letterSpacing: 0.5,
-  },
-  list: {
-    padding: 16,
-    gap: 10,
-  },
-  card: {
-    backgroundColor: DarkThemeColors.surface,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    shadowColor: '#000000',
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
-  },
-  cardLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    flex: 1,
-    paddingRight: 10,
-  },
-  iconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
-    backgroundColor: DarkThemeColors.surfaceElevated,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  iconText: {
-    fontSize: 18,
-  },
-  cardTextWrap: {
-    flex: 1,
-  },
-  familyName: {
+  avatarInitial: {
     fontSize: 16,
-    fontWeight: '700',
-    color: DarkThemeColors.textPrimary,
-  },
-  houseName: {
-    fontSize: 12,
-    color: DarkThemeColors.textSecondary,
-    marginTop: 2,
-  },
-  cardRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  memberBadge: {
-    backgroundColor: DarkThemeColors.surfaceElevated,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  memberBadgeText: {
-    fontSize: 12,
-    color: DarkThemeColors.primaryLight,
     fontWeight: '600',
-  },
-  arrow: {
-    fontSize: 22,
-    color: DarkThemeColors.textMuted,
-    fontWeight: '300',
-  },
-  emptyState: {
-    alignItems: 'center',
-    padding: 30,
-  },
-  emptyText: {
-    color: DarkThemeColors.textMuted,
-    fontSize: 15,
+    color: Theme.colors.accent,
   },
 });

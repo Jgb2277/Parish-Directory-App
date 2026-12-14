@@ -1,24 +1,58 @@
-import { useLocalSearchParams } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DarkThemeColors } from '../constants/theme';
+import { GroupedCard, ListRow } from '@/components/ui/GroupedCard';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { StateMessage } from '@/components/ui/StateMessage';
+import { Theme } from '@/constants/theme';
 import { db } from '../firebaseConfig';
 import { sortMembers } from '../utils/sort';
 
+function isHeadMember(member: any): boolean {
+  if (member?.isHead === true) return true;
+  const label = String(
+    member?.relation ?? member?.relationship ?? member?.role ?? ''
+  ).trim();
+  return /^head(\s+of\s+family)?$/i.test(label);
+}
+
 export default function FamilyDetailScreen() {
-  const { familyId } = useLocalSearchParams();
+  const { familyId, familyName } = useLocalSearchParams();
   const insets = useSafeAreaInsets();
   const [family, setFamily] = useState<any>(null);
   const [members, setMembers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const rawFamilyName = Array.isArray(familyName) ? familyName[0] : familyName;
+  const headerTitle =
+    family?.familyName ||
+    (typeof rawFamilyName === 'string' ? decodeURIComponent(rawFamilyName) : 'Family');
+  const headerSubtitle = family?.wardName
+    ? `${family.wardName}${family.unitName ? ` · ${family.unitName}` : ''}`
+    : undefined;
 
   useEffect(() => {
     fetchFamily();
   }, []);
 
   async function fetchFamily() {
+    setLoadError(null);
+    setLoading(true);
     try {
       const rawId = Array.isArray(familyId) ? familyId[0] : familyId;
       if (!rawId) {
@@ -39,14 +73,14 @@ export default function FamilyDetailScreen() {
 
       const membersSnapshot = await getDocs(membersQuery);
 
-      const membersData = membersSnapshot.docs.map(d => ({
+      const membersData = membersSnapshot.docs.map((d) => ({
         id: d.id,
         ...d.data(),
       }));
       setMembers(sortMembers(membersData));
-
-    } catch (error) {
-      console.log('Error:', error);
+    } catch (error: any) {
+      console.warn('Error fetching family detail:', error?.code, error?.message, error);
+      setLoadError(error?.message || 'Failed to load family details.');
     } finally {
       setLoading(false);
     }
@@ -64,7 +98,10 @@ export default function FamilyDetailScreen() {
       if (supported) {
         await Linking.openURL(url);
       } else {
-        Alert.alert('Phone Call', `Direct phone dialer is unavailable on this device.\n\nPhone: ${phone}`);
+        Alert.alert(
+          'Phone Call',
+          `Direct phone dialer is unavailable on this device.\n\nPhone: ${phone}`
+        );
       }
     } catch {
       Alert.alert('Phone Call', `Unable to make phone call to ${phone}`);
@@ -82,305 +119,388 @@ export default function FamilyDetailScreen() {
       if (supported) {
         await Linking.openURL(url);
       } else {
-        Alert.alert('Email', `No mail app is available on this device.\n\nEmail: ${email}`);
+        Alert.alert(
+          'Email',
+          `No mail app is available on this device.\n\nEmail: ${email}`
+        );
       }
     } catch {
       Alert.alert('Email', `Unable to open email client for ${email}`);
     }
   }
 
-  if (loading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={DarkThemeColors.primaryLight} />
-      </View>
-    );
-  }
-
-  if (!family) {
-    return (
-      <View style={styles.center}>
-        <Text style={styles.emptyText}>Family details not found</Text>
-      </View>
-    );
-  }
+  const familyInitial = family?.familyName
+    ? String(family.familyName).trim().charAt(0).toUpperCase()
+    : 'F';
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
-      showsVerticalScrollIndicator={false}
-    >
-      {/* Header */}
-      <View style={[styles.header, { paddingTop: Math.max(insets.top, 20) + 52 }]}>
-        {family.photoUrl ? (
-          <Image
-            source={{ uri: family.photoUrl }}
-            style={styles.photo}
+    <View style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
+
+      <ScreenHeader
+        title={headerTitle}
+        subtitle={headerSubtitle}
+        showBack
+      />
+
+      {loading ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={Theme.colors.accent} />
+        </View>
+      ) : loadError ? (
+        <View style={styles.paddedCenter}>
+          <StateMessage
+            tone="error"
+            icon="alert-circle-outline"
+            title="Unable to Load Family"
+            message={loadError}
+            actionLabel="Retry"
+            onAction={fetchFamily}
           />
-        ) : (
-          <View style={styles.photoPlaceholder}>
-            <Text style={styles.photoEmoji}>👨‍👩‍👧</Text>
-          </View>
-        )}
-        <Text style={styles.houseName}>{family.houseName || family.familyName}</Text>
-        <Text style={styles.familyName}>{family.familyName}</Text>
-        {family.wardName ? (
-          <Text style={styles.locationTag}>
-            {family.wardName} {family.unitName ? `— ${family.unitName}` : ''}
-          </Text>
-        ) : null}
-      </View>
-
-      {/* Contact Details */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Contact Details</Text>
-        <View style={styles.contactCard}>
-          {family.phone1 ? (
-            <TouchableOpacity
-              style={styles.contactRow}
-              onPress={() => callPhone(family.phone1)}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.contactLabel}>📞 Primary Phone</Text>
-              <Text style={styles.contactValueAction}>{family.phone1}</Text>
-            </TouchableOpacity>
-          ) : (
-            <View style={styles.contactRow}>
-              <Text style={styles.contactLabel}>📞 Primary Phone</Text>
-              <Text style={styles.contactValue}>Not provided</Text>
-            </View>
-          )}
-
-          {family.phone2 ? (
-            <TouchableOpacity
-              style={styles.contactRow}
-              onPress={() => callPhone(family.phone2)}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.contactLabel}>📞 Alternate Phone</Text>
-              <Text style={styles.contactValueAction}>{family.phone2}</Text>
-            </TouchableOpacity>
-          ) : null}
-
-          {family.email ? (
-            <TouchableOpacity
-              style={styles.contactRow}
-              onPress={() => sendEmail(family.email)}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.contactLabel}>✉️ Email</Text>
-              <Text style={styles.contactValueAction}>{family.email}</Text>
-            </TouchableOpacity>
-          ) : null}
         </View>
-      </View>
-
-      {/* Members Table */}
-      {members.length > 0 && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Family Members ({members.length})</Text>
-          <View style={styles.tableCard}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={true}>
-              <View>
-                <View style={styles.tableHeader}>
-                  <Text style={[styles.tableHeaderCell, styles.nameCol]}>Full Name</Text>
-                  <Text style={[styles.tableHeaderCell, styles.smallCol]}>Baptism Name</Text>
-                  <Text style={[styles.tableHeaderCell, styles.smallCol]}>Role</Text>
-                  <Text style={[styles.tableHeaderCell, styles.medCol]}>Occupation</Text>
-                  <Text style={[styles.tableHeaderCell, styles.smallCol]}>Date of Birth</Text>
-                  <Text style={[styles.tableHeaderCell, styles.smallCol]}>Marriage Date</Text>
+      ) : !family ? (
+        <View style={styles.paddedCenter}>
+          <StateMessage
+            icon="people-outline"
+            title="Family Not Found"
+            message="This family record could not be located in the directory."
+          />
+        </View>
+      ) : (
+        <ScrollView
+          style={styles.container}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, Theme.spacing.lg) + 24 },
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Family Profile & Contact Card */}
+          <GroupedCard>
+            <View style={styles.profileHeaderBlock}>
+              {family.photoUrl ? (
+                <Image source={{ uri: family.photoUrl }} style={styles.familyPhoto} />
+              ) : (
+                <View style={styles.familyAvatar}>
+                  <Text style={styles.familyAvatarText}>{familyInitial}</Text>
                 </View>
-                {members.map((member: any, index: number) => (
-                  <View
-                    key={member.id}
-                    style={[styles.tableRow, index % 2 === 0 ? styles.rowEven : styles.rowOdd]}
-                  >
-                    <Text style={[styles.tableCell, styles.nameCol]}>{member.fullName}</Text>
-                    <Text style={[styles.tableCell, styles.smallCol]}>{member.baptismName || '-'}</Text>
-                    <Text style={[styles.tableCell, styles.smallCol]}>{member.role || 'Member'}</Text>
-                    <Text style={[styles.tableCell, styles.medCol]}>{member.occupation || '-'}</Text>
-                    <Text style={[styles.tableCell, styles.smallCol]}>{member.dob || '-'}</Text>
-                    <Text style={[styles.tableCell, styles.smallCol]}>{member.marriageDate || '-'}</Text>
+              )}
+
+              <View style={styles.profileInfo}>
+                <Text style={styles.familyName}>{family.familyName}</Text>
+                {family.houseName ? (
+                  <Text style={styles.houseName}>{family.houseName}</Text>
+                ) : null}
+                {family.wardName ? (
+                  <View style={styles.locationPill}>
+                    <Text style={styles.locationPillText}>
+                      {family.wardName}
+                      {family.unitName ? ` · ${family.unitName}` : ''}
+                    </Text>
                   </View>
-                ))}
+                ) : null}
               </View>
-            </ScrollView>
+            </View>
+
+            <View style={styles.cardDivider} />
+
+            {family.phone1 ? (
+              <ListRow
+                title={family.phone1}
+                subtitle="Primary Phone"
+                icon="call-outline"
+                iconColor={Theme.colors.accent}
+                showChevron
+                isLast={!family.phone2 && !family.email}
+                onPress={() => callPhone(family.phone1)}
+              />
+            ) : (
+              <ListRow
+                title="Not provided"
+                subtitle="Primary Phone"
+                icon="call-outline"
+                iconColor={Theme.colors.textMuted}
+                isLast={!family.phone2 && !family.email}
+              />
+            )}
+
+            {family.phone2 ? (
+              <ListRow
+                title={family.phone2}
+                subtitle="Alternate Phone"
+                icon="call-outline"
+                iconColor={Theme.colors.textSecondary}
+                showChevron
+                isLast={!family.email}
+                onPress={() => callPhone(family.phone2)}
+              />
+            ) : null}
+
+            {family.email ? (
+              <ListRow
+                title={family.email}
+                subtitle="Email Address"
+                icon="mail-outline"
+                iconColor={Theme.colors.textSecondary}
+                showChevron
+                isLast
+                onPress={() => sendEmail(family.email)}
+              />
+            ) : null}
+          </GroupedCard>
+
+          {/* Members List */}
+          <View style={styles.section}>
+            <SectionHeader title="Members" count={members.length} />
+
+            {members.length === 0 ? (
+              <StateMessage
+                icon="person-outline"
+                title="No Members Listed"
+                message="Family member profiles have not been added yet."
+              />
+            ) : (
+              <GroupedCard>
+                {members.map((member: any, index: number) => {
+                  const isHead = isHeadMember(member);
+                  const memberName = member.fullName || member.name || 'Unnamed Member';
+                  const memberInitial = memberName.charAt(0).toUpperCase();
+                  const roleLabel = member.role || member.relation || 'Member';
+                  const subParts = [roleLabel];
+                  if (member.occupation) subParts.push(member.occupation);
+
+                  const metaLineParts: string[] = [];
+                  if (member.baptismName) metaLineParts.push(`Baptism: ${member.baptismName}`);
+                  if (member.dob) metaLineParts.push(`DOB: ${member.dob}`);
+                  if (member.marriageDate) metaLineParts.push(`Marriage: ${member.marriageDate}`);
+                  if (member.bloodGroup) metaLineParts.push(`Blood: ${member.bloodGroup}`);
+
+                  return (
+                    <View key={member.id || index}>
+                      <View style={styles.memberRow}>
+                        {member.profilePhoto ? (
+                          <Image
+                            source={{ uri: member.profilePhoto }}
+                            style={styles.memberPhoto}
+                          />
+                        ) : (
+                          <View style={styles.memberAvatar}>
+                            <Text style={styles.memberAvatarText}>{memberInitial}</Text>
+                          </View>
+                        )}
+
+                        <View style={styles.memberBody}>
+                          <View style={styles.memberNameRow}>
+                            <Text style={styles.memberName} numberOfLines={1}>
+                              {memberName}
+                            </Text>
+                            {isHead ? (
+                              <View style={styles.headPill}>
+                                <Text style={styles.headPillText}>Head</Text>
+                              </View>
+                            ) : null}
+                          </View>
+                          <Text style={styles.memberRole}>{subParts.join(' · ')}</Text>
+                          {metaLineParts.length > 0 ? (
+                            <Text style={styles.memberMeta}>
+                              {metaLineParts.join('  ·  ')}
+                            </Text>
+                          ) : null}
+                        </View>
+
+                        {member.phone ? (
+                          <Pressable
+                            onPress={() => callPhone(member.phone)}
+                            hitSlop={4}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Call ${memberName}`}
+                            style={({ pressed }) => [
+                              styles.memberCallBtn,
+                              pressed && styles.memberCallBtnPressed,
+                            ]}
+                          >
+                            <Ionicons name="call-outline" size={18} color={Theme.colors.accent} />
+                          </Pressable>
+                        ) : null}
+                      </View>
+                      {index < members.length - 1 ? <View style={styles.insetDivider} /> : null}
+                    </View>
+                  );
+                })}
+              </GroupedCard>
+            )}
           </View>
-        </View>
+        </ScrollView>
       )}
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: Theme.colors.bg,
+  },
   container: {
     flex: 1,
-    backgroundColor: DarkThemeColors.background,
+    backgroundColor: Theme.colors.bg,
+  },
+  content: {
+    padding: Theme.spacing.lg,
   },
   center: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: DarkThemeColors.background,
+    backgroundColor: Theme.colors.bg,
   },
-  header: {
-    backgroundColor: '#0a1628',
-    paddingBottom: 26,
-    paddingHorizontal: 20,
+  paddedCenter: {
+    padding: Theme.spacing.lg,
+  },
+  profileHeaderBlock: {
+    flexDirection: 'row',
     alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: DarkThemeColors.surfaceBorder,
+    padding: Theme.spacing.lg,
+    gap: Theme.spacing.lg,
   },
-  photoPlaceholder: {
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-    backgroundColor: DarkThemeColors.surfaceElevated,
+  familyPhoto: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    borderWidth: 1,
+    borderColor: Theme.colors.borderStrong,
+  },
+  familyAvatar: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Theme.colors.borderStrong,
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 3,
-    borderColor: DarkThemeColors.primary,
-    marginBottom: 12,
   },
-  photo: {
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-    borderWidth: 3,
-    borderColor: DarkThemeColors.primaryLight,
-    marginBottom: 12,
+  familyAvatarText: {
+    fontSize: 26,
+    fontWeight: '600',
+    color: Theme.colors.accent,
   },
-  photoEmoji: {
-    fontSize: 40,
-  },
-  houseName: {
-    color: DarkThemeColors.textWhite,
-    fontSize: 22,
-    fontWeight: '800',
-    textAlign: 'center',
-    letterSpacing: 0.3,
+  profileInfo: {
+    flex: 1,
+    alignItems: 'flex-start',
   },
   familyName: {
-    color: '#93c5fd',
-    fontSize: 15,
-    marginTop: 4,
-    textAlign: 'center',
+    ...Theme.typography.screenTitle,
+    color: Theme.colors.textPrimary,
   },
-  locationTag: {
-    color: '#dbeafe',
-    fontSize: 12,
-    marginTop: 6,
-    backgroundColor: 'rgba(43, 108, 176, 0.3)',
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    paddingHorizontal: 12,
+  houseName: {
+    ...Theme.typography.body,
+    color: Theme.colors.textSecondary,
+    marginTop: 2,
+  },
+  locationPill: {
+    marginTop: Theme.spacing.sm,
+    backgroundColor: Theme.colors.accentSoft,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 12,
+    borderRadius: Theme.radius.full,
+  },
+  locationPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Theme.colors.accent,
+  },
+  cardDivider: {
+    height: 1,
+    backgroundColor: Theme.colors.border,
   },
   section: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
+    marginTop: Theme.spacing.xl,
   },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: DarkThemeColors.textPrimary,
-    marginBottom: 10,
-    letterSpacing: 0.2,
-  },
-  contactCard: {
-    backgroundColor: DarkThemeColors.surface,
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    shadowColor: '#000000',
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
-  },
-  contactRow: {
+  memberRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: DarkThemeColors.surfaceBorder,
+    paddingHorizontal: Theme.spacing.lg,
+    paddingVertical: Theme.spacing.md,
+    gap: Theme.spacing.md,
+    minHeight: 62,
   },
-  contactLabel: {
-    fontSize: 14,
-    color: DarkThemeColors.textSecondary,
+  memberPhoto: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: Theme.colors.borderStrong,
+  },
+  memberAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  memberAvatarText: {
+    fontSize: 16,
     fontWeight: '600',
+    color: Theme.colors.accent,
   },
-  contactValue: {
-    fontSize: 14,
-    color: DarkThemeColors.textMuted,
+  memberBody: {
+    flex: 1,
   },
-  contactValueAction: {
-    fontSize: 14,
-    color: DarkThemeColors.primaryLight,
-    fontWeight: '700',
-  },
-  tableCard: {
-    backgroundColor: DarkThemeColors.surface,
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    shadowColor: '#000000',
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
-  },
-  tableHeader: {
+  memberNameRow: {
     flexDirection: 'row',
-    backgroundColor: DarkThemeColors.surfaceElevated,
-    paddingVertical: 10,
-    borderRadius: 8,
-    marginBottom: 2,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
+    alignItems: 'center',
+    gap: Theme.spacing.sm,
   },
-  tableHeaderCell: {
-    color: DarkThemeColors.textWhite,
-    fontWeight: '700',
+  memberName: {
+    ...Theme.typography.rowTitle,
+    color: Theme.colors.textPrimary,
+    flexShrink: 1,
+  },
+  headPill: {
+    backgroundColor: Theme.colors.accentSoft,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Theme.radius.full,
+  },
+  headPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Theme.colors.accent,
+  },
+  memberRole: {
+    ...Theme.typography.caption,
+    color: Theme.colors.textSecondary,
+    marginTop: 2,
+  },
+  memberMeta: {
     fontSize: 12,
-    paddingHorizontal: 10,
-    textAlign: 'center',
+    color: Theme.colors.textMuted,
+    marginTop: 4,
+    lineHeight: 17,
+    ...Theme.typography.tabularNums,
   },
-  tableRow: {
-    flexDirection: 'row',
-    paddingVertical: 10,
-    borderRadius: 6,
-    marginBottom: 2,
+  memberCallBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  rowEven: {
-    backgroundColor: DarkThemeColors.surface,
+  memberCallBtnPressed: {
+    backgroundColor: Theme.colors.accentSoft,
+    borderColor: Theme.colors.accent,
   },
-  rowOdd: {
-    backgroundColor: DarkThemeColors.surfaceElevated,
-  },
-  tableCell: {
-    fontSize: 13,
-    color: DarkThemeColors.textPrimary,
-    paddingHorizontal: 10,
-    textAlign: 'center',
-  },
-  nameCol: {
-    width: 150,
-  },
-  smallCol: {
-    width: 110,
-  },
-  medCol: {
-    width: 150,
-  },
-  emptyText: {
-    color: DarkThemeColors.textMuted,
-    fontSize: 15,
+  insetDivider: {
+    height: 1,
+    backgroundColor: Theme.colors.border,
+    marginLeft: Theme.spacing.lg,
   },
 });

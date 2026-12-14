@@ -45,7 +45,84 @@ export const Fonts = Platform.select({
   },
 });
 
-// ─── Premium Dark Theme ────────────────────────
+export const Theme = {
+  colors: {
+    bg: '#0F1115',
+    surface: '#171A20',
+    surfaceElevated: '#1F242D',
+    surfaceSubtle: '#13161C',
+    border: 'rgba(244, 241, 234, 0.08)',
+    borderStrong: 'rgba(244, 241, 234, 0.16)',
+    textPrimary: '#F4F1EA',
+    textSecondary: '#9A9892',
+    textMuted: '#6E6D68',
+    accent: '#C9A75C',
+    accentSoft: 'rgba(201, 167, 92, 0.14)',
+    primaryBg: '#EAE4D7',
+    primaryText: '#111317',
+    success: '#4E9A74',
+    successSoft: 'rgba(78, 154, 116, 0.14)',
+    warning: '#D49A4A',
+    warningSoft: 'rgba(212, 154, 74, 0.14)',
+    danger: '#C85A54',
+    dangerSoft: 'rgba(200, 90, 84, 0.14)',
+  },
+  spacing: {
+    xs: 4,
+    sm: 8,
+    md: 12,
+    lg: 16,
+    xl: 24,
+    xxl: 32,
+  },
+  radius: {
+    sm: 8,
+    md: 12,
+    lg: 16,
+    xl: 20,
+    full: 999,
+  },
+  typography: {
+    heroTitle: {
+      fontSize: 24,
+      fontWeight: '600' as const,
+      letterSpacing: -0.3,
+      lineHeight: 30,
+    },
+    screenTitle: {
+      fontSize: 20,
+      fontWeight: '600' as const,
+      letterSpacing: -0.2,
+      lineHeight: 26,
+    },
+    sectionLabel: {
+      fontSize: 12,
+      fontWeight: '600' as const,
+      letterSpacing: 0.9,
+      textTransform: 'uppercase' as const,
+    },
+    rowTitle: {
+      fontSize: 16,
+      fontWeight: '500' as const,
+      lineHeight: 22,
+    },
+    body: {
+      fontSize: 15,
+      fontWeight: '400' as const,
+      lineHeight: 22,
+    },
+    caption: {
+      fontSize: 13,
+      fontWeight: '400' as const,
+      lineHeight: 18,
+    },
+    tabularNums: {
+      fontVariant: ['tabular-nums' as const],
+    },
+  },
+} as const;
+
+// ─── Premium Dark Theme (Legacy Compat) ────────
 export const DarkThemeColors = {
   background: '#090e1a',         // Deep midnight obsidian background
   surface: '#101a2e',            // Deep navy surface for cards and panels

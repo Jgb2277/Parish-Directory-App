@@ -1,9 +1,27 @@
+import { Ionicons } from '@expo/vector-icons';
+import { Stack } from 'expo-router';
 import { addDoc, collection, deleteDoc, doc, getDocs, orderBy, query, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ImageBackground, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppButton } from '../components/ui/AppButton';
+import { GroupedCard } from '../components/ui/GroupedCard';
+import { ScreenHeader } from '../components/ui/ScreenHeader';
+import { SectionHeader } from '../components/ui/SectionHeader';
+import { StateMessage } from '../components/ui/StateMessage';
 import { DEFAULT_CHURCH_ID } from '../constants/church';
-import { DarkThemeColors } from '../constants/theme';
+import { Theme } from '../constants/theme';
 import { auth, db } from '../firebaseConfig';
 import { useIsAdmin } from '../hooks/useIsAdmin';
 import { sortNewestFirst } from '../utils/sort';
@@ -23,7 +41,9 @@ export default function AnnouncementsScreen() {
   const [date, setDate] = useState('');
   const [details, setDetails] = useState('');
 
-  useEffect(() => { fetchAnnouncements(); }, []);
+  useEffect(() => {
+    fetchAnnouncements();
+  }, []);
 
   async function fetchAnnouncements() {
     if (!auth.currentUser) {
@@ -68,7 +88,11 @@ export default function AnnouncementsScreen() {
         churchId: DEFAULT_CHURCH_ID,
         createdAt: new Date().toISOString(),
       });
-      setTitle(''); setName(''); setDate(''); setDetails(''); setType('general');
+      setTitle('');
+      setName('');
+      setDate('');
+      setDetails('');
+      setType('general');
       fetchAnnouncements();
       Alert.alert('Success', 'Announcement posted');
     } catch (error: any) {
@@ -83,7 +107,8 @@ export default function AnnouncementsScreen() {
     Alert.alert('Delete', 'Delete this announcement?', [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Delete', style: 'destructive',
+        text: 'Delete',
+        style: 'destructive',
         onPress: async () => {
           try {
             await deleteDoc(doc(db, 'announcements', id));
@@ -92,446 +117,467 @@ export default function AnnouncementsScreen() {
             console.error('Error deleting announcement:', error?.code, error?.message, error);
             Alert.alert('Error', error?.message || 'Failed to delete announcement');
           }
-        }
-      }
+        },
+      },
     ]);
   }
 
-  if (loading) {
-    return (
-      <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color={DarkThemeColors.primaryLight} />
-      </View>
-    );
-  }
-
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-    >
-      <ImageBackground
-        source={require('../assets/images/header.png')}
-        style={[styles.header, { paddingTop: Math.max(insets.top, 20) + 52 }]}
-        imageStyle={styles.headerImage}
-      >
-        <View style={styles.headerOverlay} pointerEvents="none" />
-        <View style={styles.headerRow}>
-          <View style={styles.headerTitles}>
-            <Text style={styles.title}>🔔 Announcements</Text>
-            <Text style={styles.subtitle}>Marth Mariam Forane Church</Text>
-          </View>
-          {isAdmin && (
-            <TouchableOpacity
-              style={[styles.editBtn, editMode && styles.editBtnActive]}
+    <View style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <ScreenHeader
+        title="Announcements"
+        subtitle="Parish notices & death notices"
+        showBack
+        rightAction={
+          isAdmin ? (
+            <Pressable
               onPress={() => setEditMode(!editMode)}
-              activeOpacity={0.75}
+              style={({ pressed }) => [
+                styles.headerPill,
+                editMode && styles.headerPillActive,
+                pressed && styles.pressedOpacity,
+              ]}
+              hitSlop={6}
             >
-              <Text style={styles.editBtnText}>{editMode ? '✕ Done' : '✏️ Edit'}</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      </ImageBackground>
-
-      {/* Add Form — Edit Mode Only */}
-      {editMode && (
-        <View style={styles.editSection}>
-          <Text style={styles.editSectionTitle}>Post New Announcement</Text>
-
-          <View style={styles.typeRow}>
-            <TouchableOpacity
-              style={[styles.typeBtn, type === 'general' && styles.typeBtnSelected]}
-              onPress={() => setType('general')}
-              activeOpacity={0.75}
-            >
-              <Text style={[styles.typeBtnText, type === 'general' && styles.typeBtnTextSelected]}>
-                General
+              <Ionicons
+                name={editMode ? 'close-outline' : 'add-outline'}
+                size={16}
+                color={editMode ? Theme.colors.primaryText : Theme.colors.accent}
+              />
+              <Text style={[styles.headerPillText, editMode && styles.headerPillTextActive]}>
+                {editMode ? 'Close' : 'Post'}
               </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.typeBtn, type === 'death' && styles.typeBtnSelected]}
-              onPress={() => setType('death')}
-              activeOpacity={0.75}
-            >
-              <Text style={[styles.typeBtnText, type === 'death' && styles.typeBtnTextSelected]}>
-                Obituary / Death
-              </Text>
-            </TouchableOpacity>
-          </View>
+            </Pressable>
+          ) : undefined
+        }
+      />
 
-          <TextInput
-            style={styles.input}
-            placeholder="Announcement Title *"
-            placeholderTextColor="#8c9ba5"
-            value={title}
-            onChangeText={setTitle}
-          />
-          {type === 'death' && (
-            <TextInput
-              style={styles.input}
-              placeholder="Deceased Person Name *"
-              placeholderTextColor="#8c9ba5"
-              value={name}
-              onChangeText={setName}
-            />
-          )}
-          <TextInput
-            style={styles.input}
-            placeholder="Date * e.g. 02 July 2026"
-            placeholderTextColor="#8c9ba5"
-            value={date}
-            onChangeText={setDate}
-          />
-          <TextInput
-            style={[styles.input, styles.textArea]}
-            placeholder="Details *"
-            placeholderTextColor="#8c9ba5"
-            value={details}
-            onChangeText={setDetails}
-            multiline
-            numberOfLines={4}
-          />
-          <TouchableOpacity
-            style={[styles.saveButton, saving && { opacity: 0.6 }]}
-            onPress={handleAdd}
-            disabled={saving}
-            activeOpacity={0.8}
-          >
-            {saving ? (
-              <ActivityIndicator color="white" />
-            ) : (
-              <Text style={styles.saveText}>Post Announcement</Text>
-            )}
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {/* Announcements List */}
-      {loadError ? (
-        <View style={styles.errorBox}>
-          <Text style={styles.errorText}>⚠️ {loadError}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={fetchAnnouncements}>
-            <Text style={styles.retryBtnText}>Retry</Text>
-          </TouchableOpacity>
-        </View>
-      ) : announcements.length === 0 ? (
-        <View style={styles.emptyState}>
-          <Text style={styles.emptyText}>No announcements posted yet</Text>
+      {loading ? (
+        <View style={styles.centerContainer}>
+          <ActivityIndicator size="large" color={Theme.colors.accent} />
         </View>
       ) : (
-        <View style={styles.list}>
-          {announcements.map((item) => (
-            <View
-              key={item.id}
-              style={[
-                styles.card,
-                item.type === 'death' && styles.cardDeath,
-              ]}
-            >
-              <View style={styles.cardTop}>
-                <View
-                  style={[
-                    styles.badge,
-                    item.type === 'death' ? styles.badgeDeath : styles.badgeGeneral,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.badgeText,
-                      item.type === 'death' ? styles.badgeTextDeath : styles.badgeTextGeneral,
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <ScrollView
+            style={styles.flex}
+            contentContainerStyle={[
+              styles.content,
+              { paddingBottom: Math.max(insets.bottom, 20) + 24 },
+            ]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {isAdmin && editMode && (
+              <GroupedCard style={styles.formCard}>
+                <View style={styles.formHeaderRow}>
+                  <View style={styles.formHeaderIcon}>
+                    <Ionicons name="notifications-outline" size={18} color={Theme.colors.warning} />
+                  </View>
+                  <Text style={styles.formTitle}>Post Announcement</Text>
+                </View>
+
+                <Text style={styles.inputLabel}>Notice Type</Text>
+                <View style={styles.typeRow}>
+                  <Pressable
+                    onPress={() => setType('general')}
+                    style={({ pressed }) => [
+                      styles.typeBtn,
+                      type === 'general' && styles.typeBtnGeneralActive,
+                      pressed && styles.pressedOpacity,
                     ]}
                   >
-                    {item.type === 'death' ? '🕊️ Obituary' : '📢 General'}
-                  </Text>
-                </View>
-                <Text style={styles.cardDate}>📅 {item.date}</Text>
-                {editMode && (
-                  <TouchableOpacity
-                    style={styles.deleteBtn}
-                    onPress={() => handleDelete(item.id)}
-                    activeOpacity={0.75}
-                  >
-                    <Text style={styles.deleteBtnText}>Delete</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
+                    <Ionicons
+                      name="notifications-outline"
+                      size={16}
+                      color={type === 'general' ? Theme.colors.warning : Theme.colors.textSecondary}
+                    />
+                    <Text
+                      style={[
+                        styles.typeText,
+                        type === 'general' && styles.typeTextGeneralActive,
+                      ]}
+                    >
+                      General
+                    </Text>
+                  </Pressable>
 
-              <Text style={styles.cardTitle}>{item.title}</Text>
-              {item.name ? (
-                <Text style={styles.deceasedName}>Late: {item.name}</Text>
-              ) : null}
-              <Text style={styles.cardDetails}>{item.details}</Text>
-            </View>
-          ))}
-        </View>
+                  <Pressable
+                    onPress={() => setType('death')}
+                    style={({ pressed }) => [
+                      styles.typeBtn,
+                      type === 'death' && styles.typeBtnMemorialActive,
+                      pressed && styles.pressedOpacity,
+                    ]}
+                  >
+                    <Ionicons
+                      name="flower-outline"
+                      size={16}
+                      color={type === 'death' ? Theme.colors.accent : Theme.colors.textSecondary}
+                    />
+                    <Text
+                      style={[
+                        styles.typeText,
+                        type === 'death' && styles.typeTextMemorialActive,
+                      ]}
+                    >
+                      Death Notice
+                    </Text>
+                  </Pressable>
+                </View>
+
+                <Text style={styles.inputLabel}>Title *</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Enter announcement title"
+                  placeholderTextColor={Theme.colors.textMuted}
+                  value={title}
+                  onChangeText={setTitle}
+                />
+
+                {type === 'death' && (
+                  <>
+                    <Text style={styles.inputLabel}>Deceased Person Name *</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Full name"
+                      placeholderTextColor={Theme.colors.textMuted}
+                      value={name}
+                      onChangeText={setName}
+                    />
+                  </>
+                )}
+
+                <Text style={styles.inputLabel}>Date *</Text>
+                <TextInput
+                  style={[styles.input, styles.tabularInput]}
+                  placeholder="e.g. 14 Aug 2026"
+                  placeholderTextColor={Theme.colors.textMuted}
+                  value={date}
+                  onChangeText={setDate}
+                />
+
+                <Text style={styles.inputLabel}>Details *</Text>
+                <TextInput
+                  style={[styles.input, styles.textArea]}
+                  placeholder="Announcement details..."
+                  placeholderTextColor={Theme.colors.textMuted}
+                  value={details}
+                  onChangeText={setDetails}
+                  multiline
+                />
+
+                <AppButton
+                  label="Post Announcement"
+                  icon="send-outline"
+                  onPress={handleAdd}
+                  loading={saving}
+                  disabled={saving}
+                  fullWidth
+                />
+              </GroupedCard>
+            )}
+
+            {loadError ? (
+              <StateMessage
+                icon="alert-circle-outline"
+                tone="error"
+                title="Couldn't load announcements"
+                message={loadError}
+                actionLabel="Retry"
+                onAction={fetchAnnouncements}
+              />
+            ) : announcements.length === 0 ? (
+              <StateMessage
+                icon="notifications-outline"
+                tone="neutral"
+                title="No announcements yet"
+                message="Parish notices and memorial announcements will appear here."
+              />
+            ) : (
+              <>
+                <SectionHeader title="Recent Notices" count={announcements.length} />
+                {announcements.map(item => {
+                  const isDeath = item.type === 'death';
+                  return (
+                    <GroupedCard
+                      key={item.id}
+                      style={[
+                        styles.noticeCard,
+                        isDeath && styles.memorialCard,
+                      ]}
+                    >
+                      <View style={styles.noticeTopRow}>
+                        <View
+                          style={[
+                            styles.badgePill,
+                            isDeath ? styles.memorialBadge : styles.generalBadge,
+                          ]}
+                        >
+                          <Ionicons
+                            name={isDeath ? 'flower-outline' : 'notifications-outline'}
+                            size={14}
+                            color={isDeath ? Theme.colors.accent : Theme.colors.warning}
+                          />
+                          <Text
+                            style={[
+                              styles.badgeText,
+                              isDeath ? styles.memorialBadgeText : styles.generalBadgeText,
+                            ]}
+                          >
+                            {isDeath ? 'Death Notice' : 'Parish Notice'}
+                          </Text>
+                        </View>
+
+                        {isAdmin && editMode && (
+                          <Pressable
+                            onPress={() => handleDelete(item.id)}
+                            style={({ pressed }) => [
+                              styles.deleteIconBtn,
+                              pressed && styles.pressedOpacity,
+                            ]}
+                            accessibilityLabel={`Delete ${item.title}`}
+                          >
+                            <Ionicons name="trash-outline" size={18} color={Theme.colors.danger} />
+                          </Pressable>
+                        )}
+                      </View>
+
+                      <Text style={styles.noticeTitle}>{item.title}</Text>
+
+                      {isDeath && !!item.name && (
+                        <Text style={styles.deceasedName}>{item.name}</Text>
+                      )}
+
+                      <View style={styles.dateRow}>
+                        <Ionicons
+                          name="calendar-outline"
+                          size={14}
+                          color={Theme.colors.textSecondary}
+                        />
+                        <Text style={styles.dateText}>{item.date}</Text>
+                      </View>
+
+                      <Text style={styles.detailsText}>{item.details}</Text>
+                    </GroupedCard>
+                  );
+                })}
+              </>
+            )}
+          </ScrollView>
+        </KeyboardAvoidingView>
       )}
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    backgroundColor: DarkThemeColors.background,
+    backgroundColor: Theme.colors.bg,
+  },
+  flex: {
+    flex: 1,
   },
   centerContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: DarkThemeColors.background,
   },
-  header: {
-    backgroundColor: '#0a1628',
-    paddingBottom: 24,
-    paddingHorizontal: 16,
-    minHeight: 180,
-    justifyContent: 'flex-end',
-    overflow: 'hidden',
-    borderBottomWidth: 1,
-    borderBottomColor: DarkThemeColors.surfaceBorder,
+  content: {
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.md,
   },
-  headerImage: {
-    resizeMode: 'cover',
-    transform: [{ scale: 1.05 }],
-  },
-  headerOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(5, 10, 20, 0.55)',
-  },
-  headerRow: {
+  headerPill: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-  },
-  headerTitles: {
-    flex: 1,
-    paddingRight: 10,
-  },
-  title: {
-    color: DarkThemeColors.textWhite,
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-  },
-  subtitle: {
-    color: '#93c5fd',
-    fontSize: 13,
-    marginTop: 4,
-    letterSpacing: 0.5,
-  },
-  editBtn: {
-    backgroundColor: 'rgba(43, 108, 176, 0.3)',
+    gap: 5,
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: Theme.radius.full,
+    backgroundColor: Theme.colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
+    borderColor: Theme.colors.borderStrong,
   },
-  editBtnActive: {
-    backgroundColor: 'rgba(239, 68, 68, 0.3)',
-    borderColor: 'rgba(239, 68, 68, 0.5)',
+  headerPillActive: {
+    backgroundColor: Theme.colors.primaryBg,
+    borderColor: Theme.colors.primaryBg,
   },
-  editBtnText: {
-    color: DarkThemeColors.textWhite,
-    fontWeight: '700',
+  headerPillText: {
+    color: Theme.colors.accent,
     fontSize: 13,
+    fontWeight: '600',
   },
-  editSection: {
-    margin: 16,
-    backgroundColor: DarkThemeColors.surface,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    padding: 16,
-    shadowColor: '#000000',
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
+  headerPillTextActive: {
+    color: Theme.colors.primaryText,
   },
-  editSectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: DarkThemeColors.textPrimary,
-    marginBottom: 12,
+  pressedOpacity: {
+    opacity: 0.72,
+  },
+  formCard: {
+    padding: Theme.spacing.lg,
+    marginBottom: Theme.spacing.xl,
+  },
+  formHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Theme.spacing.sm,
+    marginBottom: Theme.spacing.md,
+  },
+  formHeaderIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: Theme.radius.sm,
+    backgroundColor: Theme.colors.warningSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  formTitle: {
+    color: Theme.colors.textPrimary,
+    fontSize: 17,
+    fontWeight: '600',
+  },
+  inputLabel: {
+    color: Theme.colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '500',
+    marginBottom: 6,
   },
   typeRow: {
     flexDirection: 'row',
-    gap: 10,
-    marginBottom: 14,
+    gap: Theme.spacing.sm,
+    marginBottom: Theme.spacing.md,
   },
   typeBtn: {
     flex: 1,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: DarkThemeColors.surfaceElevated,
-    alignItems: 'center',
+    minHeight: 44,
+    borderRadius: Theme.radius.md,
+    backgroundColor: Theme.colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
+    borderColor: Theme.colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
   },
-  typeBtnSelected: {
-    backgroundColor: 'rgba(43, 108, 176, 0.25)',
-    borderColor: DarkThemeColors.primaryLight,
+  typeBtnGeneralActive: {
+    backgroundColor: Theme.colors.warningSoft,
+    borderColor: Theme.colors.warning,
   },
-  typeBtnText: {
-    fontSize: 13,
-    color: DarkThemeColors.textSecondary,
+  typeBtnMemorialActive: {
+    backgroundColor: Theme.colors.accentSoft,
+    borderColor: Theme.colors.accent,
+  },
+  typeText: {
+    color: Theme.colors.textSecondary,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  typeTextGeneralActive: {
+    color: Theme.colors.warning,
     fontWeight: '600',
   },
-  typeBtnTextSelected: {
-    color: DarkThemeColors.textWhite,
-    fontWeight: '700',
+  typeTextMemorialActive: {
+    color: Theme.colors.accent,
+    fontWeight: '600',
   },
   input: {
-    backgroundColor: DarkThemeColors.inputBackground,
-    borderRadius: 10,
-    padding: 12,
-    fontSize: 14,
-    marginBottom: 10,
-    color: DarkThemeColors.textPrimary,
+    minHeight: 46,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderRadius: Theme.radius.md,
     borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
+    borderColor: Theme.colors.border,
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.sm,
+    color: Theme.colors.textPrimary,
+    fontSize: 15,
+    marginBottom: Theme.spacing.md,
+  },
+  tabularInput: {
+    fontVariant: ['tabular-nums'],
   },
   textArea: {
-    height: 90,
+    minHeight: 92,
     textAlignVertical: 'top',
   },
-  saveButton: {
-    backgroundColor: DarkThemeColors.primary,
-    paddingVertical: 14,
-    borderRadius: 10,
-    alignItems: 'center',
-    marginTop: 4,
+  noticeCard: {
+    padding: Theme.spacing.lg,
+    marginBottom: Theme.spacing.md,
   },
-  saveText: {
-    color: 'white',
-    fontSize: 15,
-    fontWeight: '700',
+  memorialCard: {
+    borderColor: 'rgba(201, 167, 92, 0.28)',
   },
-  list: {
-    padding: 16,
-    gap: 12,
-  },
-  emptyState: {
-    alignItems: 'center',
-    padding: 40,
-  },
-  emptyText: {
-    fontSize: 15,
-    color: DarkThemeColors.textMuted,
-  },
-  card: {
-    backgroundColor: DarkThemeColors.surface,
-    padding: 16,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    shadowColor: '#000000',
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
-    borderLeftWidth: 4,
-    borderLeftColor: DarkThemeColors.primaryLight,
-  },
-  cardDeath: {
-    borderLeftColor: '#94a3b8',
-  },
-  cardTop: {
+  noticeTopRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    justifyContent: 'space-between',
+    marginBottom: Theme.spacing.sm,
   },
-  badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
+  badgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Theme.radius.full,
   },
-  badgeGeneral: {
-    backgroundColor: 'rgba(43, 108, 176, 0.25)',
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
+  generalBadge: {
+    backgroundColor: Theme.colors.warningSoft,
   },
-  badgeDeath: {
-    backgroundColor: 'rgba(148, 163, 184, 0.2)',
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
+  memorialBadge: {
+    backgroundColor: Theme.colors.accentSoft,
   },
   badgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  badgeTextGeneral: {
-    color: '#93c5fd',
-  },
-  badgeTextDeath: {
-    color: '#cbd5e1',
-  },
-  cardDate: {
     fontSize: 12,
-    color: DarkThemeColors.textSecondary,
-    flex: 1,
-    textAlign: 'right',
-    paddingRight: 8,
+    fontWeight: '600',
   },
-  deleteBtn: {
-    backgroundColor: 'rgba(239, 68, 68, 0.2)',
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.4)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 6,
+  generalBadgeText: {
+    color: Theme.colors.warning,
   },
-  deleteBtnText: {
-    color: '#f87171',
-    fontSize: 11,
-    fontWeight: '700',
+  memorialBadgeText: {
+    color: Theme.colors.accent,
   },
-  cardTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: DarkThemeColors.textPrimary,
-    marginBottom: 4,
+  deleteIconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: Theme.radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -8,
+  },
+  noticeTitle: {
+    color: Theme.colors.textPrimary,
+    fontSize: 18,
+    fontWeight: '600',
+    lineHeight: 24,
+    marginBottom: Theme.spacing.xs,
   },
   deceasedName: {
-    fontSize: 14,
+    color: Theme.colors.accent,
+    fontSize: 16,
     fontWeight: '600',
-    color: '#cbd5e1',
-    marginBottom: 6,
-    fontStyle: 'italic',
+    marginBottom: Theme.spacing.xs,
   },
-  cardDetails: {
-    fontSize: 13,
-    color: DarkThemeColors.textSecondary,
-    lineHeight: 19,
-  },
-  errorBox: {
-    margin: 16,
-    padding: 16,
-    borderRadius: 12,
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    borderWidth: 1,
-    borderColor: '#ef4444',
+  dateRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 6,
+    marginBottom: Theme.spacing.sm,
   },
-  errorText: {
-    color: '#fca5a5',
-    fontSize: 14,
-    textAlign: 'center',
-  },
-  retryBtn: {
-    backgroundColor: '#ef4444',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  retryBtnText: {
-    color: 'white',
-    fontWeight: '700',
+  dateText: {
+    color: Theme.colors.textSecondary,
     fontSize: 13,
+    fontVariant: ['tabular-nums'],
+  },
+  detailsText: {
+    color: Theme.colors.textSecondary,
+    fontSize: 14,
+    lineHeight: 21,
+    paddingTop: Theme.spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: Theme.colors.border,
   },
 });
