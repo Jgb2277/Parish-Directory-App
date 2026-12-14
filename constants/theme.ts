@@ -45,20 +45,45 @@ export const Fonts = Platform.select({
   },
 });
 
+// ─── Premium Dark Theme ────────────────────────
+export const DarkThemeColors = {
+  background: '#090e1a',         // Deep midnight obsidian background
+  surface: '#101a2e',            // Deep navy surface for cards and panels
+  surfaceElevated: '#16233d',    // Elevated card / modal background
+  surfaceBorder: '#1c2d4c',      // Subtle clean border
+  primary: '#2b6cb0',            // Vibrant royal navy blue
+  primaryLight: '#3182ce',       // Light interactive blue
+  primarySubtle: 'rgba(43, 108, 176, 0.22)',
+  accentGold: '#d4af37',         // Warm reverent church gold accent
+  accentGoldSubtle: 'rgba(212, 175, 55, 0.16)',
+  textPrimary: '#f0f4fc',        // Crisp readable off-white
+  textSecondary: '#94a7c6',      // Elegant muted secondary text
+  textMuted: '#627694',          // Soft placeholder / hint text
+  textWhite: '#ffffff',
+  inputBackground: '#0b1322',
+  inputBorder: '#1c2d4c',
+  inputFocusBorder: '#3182ce',
+  success: '#10b981',
+  successSubtle: 'rgba(16, 185, 129, 0.16)',
+  danger: '#ef4444',
+  dangerSubtle: 'rgba(239, 68, 68, 0.16)',
+  overlay: 'rgba(5, 10, 20, 0.78)',
+};
+
 // ─── App Theme ────────────────────────────────
 export const AppColors = {
-  primary: '#1a4c8b',
-  primaryLight: '#eef3fb',
-  background: '#eef6ff',
-  cardBackground: '#ffffff',
-  textDark: '#1a1a2e',
-  textMedium: '#4a4a6a',
-  textLight: '#888888',
+  primary: '#2b6cb0',
+  primaryLight: '#16233d',
+  background: '#090e1a',
+  cardBackground: '#101a2e',
+  textDark: '#f0f4fc',
+  textMedium: '#94a7c6',
+  textLight: '#627694',
   textWhite: '#ffffff',
   textWhiteSoft: '#cce0ff',
-  success: '#28a745',
-  danger: '#dc3545',
-  border: '#e8ecf4',
+  success: '#10b981',
+  danger: '#ef4444',
+  border: '#1c2d4c',
   shadow: '#000000',
 };
 

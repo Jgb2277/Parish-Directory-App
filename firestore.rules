@@ -1,0 +1,171 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ─── Helper Functions ─────────────────────────────────────────────
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isApprovedUser() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        getUserData().status == 'approved';
+    }
+
+    function isAdmin() {
+      return isApprovedUser() && getUserData().role == 'admin';
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function getChurchId() {
+      return ('churchId' in getUserData() && getUserData().churchId != null)
+        ? getUserData().churchId
+        : 'thuruthy-marth-mariam';
+    }
+
+    function isSameChurch(data) {
+      return !('churchId' in data) || data.churchId == getChurchId();
+    }
+
+    // ─── 1. Users Collection ──────────────────────────────────────────
+    match /users/{userId} {
+      // Users can only view their own user document; admins can view all users
+      allow read: if isAdmin() || isOwner(userId);
+
+      // Registration: new user can only create their own record with role 'user',
+      // status 'pending', and cannot forge or assign a familyId.
+      allow create: if isOwner(userId)
+                    && request.resource.data.role == 'user'
+                    && request.resource.data.status == 'pending'
+                    && !('familyId' in request.resource.data);
+
+      // Updates: only admins can change role, status, or assign familyId.
+      // Parishioners can update contact fields, but role, status, familyId, churchId, and createdAt are immutable.
+      allow update: if isAdmin() || (
+        isOwner(userId)
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.get('familyId', null) == resource.data.get('familyId', null)
+        && request.resource.data.get('churchId', null) == resource.data.get('churchId', null)
+        && request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null)
+      );
+
+      // Only admins can delete user profiles
+      allow delete: if isAdmin();
+    }
+
+    // ─── 2. Wards Collection ──────────────────────────────────────────
+    match /wards/{wardId} {
+      // Public read required: unauthenticated users on the Registration screen
+      // must load the ward dropdown to register. Contains no PII.
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ─── 3. Units Collection ──────────────────────────────────────────
+    match /units/{unitId} {
+      // Public read required: unauthenticated users on the Registration screen
+      // must load dependent units for their selected ward. Contains no PII.
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ─── 4. Families Collection ───────────────────────────────────────
+    match /families/{familyId} {
+      // Only approved parishioners can read the parish family directory
+      allow read: if isApprovedUser();
+
+      // Only admins can create or delete entire families within their church
+      allow create: if isAdmin() && (!('churchId' in request.resource.data) || request.resource.data.churchId == getChurchId());
+      allow delete: if isAdmin() && isSameChurch(resource.data);
+
+      // Admins can update any family. Parishioners can only update their own family.
+      allow update: if (isAdmin() && isSameChurch(resource.data)) || (
+        isApprovedUser() && getUserData().familyId == familyId && isSameChurch(resource.data)
+      );
+    }
+
+    // ─── 5. Members Collection ────────────────────────────────────────
+    match /members/{memberId} {
+      // Only approved parishioners can view member rosters
+      allow read: if isApprovedUser();
+
+      // Admins can manage all members. Parishioners can only add, edit, or delete
+      // members belonging strictly to their own assigned familyId.
+      allow create: if isAdmin() || (
+        isApprovedUser() && getUserData().familyId == request.resource.data.familyId
+      );
+
+      allow update, delete: if (isAdmin() && isSameChurch(resource.data)) || (
+        isApprovedUser() && getUserData().familyId == resource.data.familyId && isSameChurch(resource.data)
+      );
+    }
+
+    // ─── 6. Church Officials ──────────────────────────────────────────
+    match /churchOfficials/{officialId} {
+      // Scoped read: parishioners and admins can read officials belonging to their church
+      allow read: if isApprovedUser() && isSameChurch(resource.data);
+
+      // Admin CRUD for church officials within their church
+      allow create: if isAdmin() && request.resource.data.churchId == getChurchId();
+      allow update, delete: if isAdmin() && isSameChurch(resource.data);
+    }
+
+    // ─── 7. Mass Timings ──────────────────────────────────────────────
+    match /masstimings/{timingId} {
+      allow read: if isApprovedUser() && isSameChurch(resource.data);
+      allow create: if isAdmin() && request.resource.data.churchId == getChurchId();
+      allow update, delete: if isAdmin() && isSameChurch(resource.data);
+    }
+
+    // ─── 8. Events ────────────────────────────────────────────────────
+    match /events/{eventId} {
+      allow read: if isApprovedUser() && isSameChurch(resource.data);
+      allow create: if isAdmin() && request.resource.data.churchId == getChurchId();
+      allow update, delete: if isAdmin() && isSameChurch(resource.data);
+    }
+
+    // ─── 9. Announcements ─────────────────────────────────────────────
+    match /announcements/{announcementId} {
+      allow read: if isApprovedUser() && isSameChurch(resource.data);
+      allow create: if isAdmin() && request.resource.data.churchId == getChurchId();
+      allow update, delete: if isAdmin() && isSameChurch(resource.data);
+    }
+
+    // ─── 10. Help Contacts ────────────────────────────────────────────
+    match /helpContacts/{contactId} {
+      // Need Help page / approved parishioners can view contacts for their church
+      allow read: if isApprovedUser() && isSameChurch(resource.data);
+
+      // Admin CRUD for help contacts within their church
+      allow create: if isAdmin() && request.resource.data.churchId == getChurchId();
+      allow update, delete: if isAdmin() && isSameChurch(resource.data);
+    }
+
+    // ─── 11. Ward / Unit Change Requests ──────────────────────────────
+    match /wardUnitChangeRequests/{requestId} {
+      // Parishioner can submit a change request for their own account with 'pending' status
+      allow create: if isApprovedUser()
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.churchId == getChurchId()
+                    && request.resource.data.status == 'pending';
+
+      // Read: Admins of the church can read requests for their church;
+      // Parishioners can read their own change requests.
+      allow read: if (isAdmin() && isSameChurch(resource.data)) || (
+        isApprovedUser() && resource.data.userId == request.auth.uid
+      );
+
+      // Only admins of the matching church can approve or reject change requests
+      allow update, delete: if isAdmin() && isSameChurch(resource.data);
+    }
+  }
+}

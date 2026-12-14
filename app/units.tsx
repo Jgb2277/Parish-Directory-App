@@ -1,57 +1,63 @@
-import { StyleSheet, Text, View, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { useState, useEffect } from 'react';
-import { collection, getDocs, orderBy, query,where } from 'firebase/firestore';
+import { collection, getDocs, query, where } from 'firebase/firestore';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DarkThemeColors } from '../constants/theme';
 import { db } from '../firebaseConfig';
+import { sortUnits } from '../utils/sort';
 
 export default function UnitsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { wardId, wardName } = useLocalSearchParams();
   const [units, setUnits] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const rawWardName = Array.isArray(wardName) ? wardName[0] : wardName;
+  const displayWardName = typeof rawWardName === 'string' ? decodeURIComponent(rawWardName) : (rawWardName || 'Ward');
 
   useEffect(() => {
     fetchUnits();
   }, []);
 
- async function fetchUnits() {
+  async function fetchUnits() {
     try {
-      console.log('wardId received:', wardId);
-      console.log('wardId type:', typeof wardId);
-      
       const q = query(
         collection(db, 'units'),
         where('wardId', '==', wardId as string)
       );
       const snapshot = await getDocs(q);
-      
-      console.log('Total units found:', snapshot.docs.length);
-      
+
       const data = snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data()
       }));
-      
-      setUnits(data);
+
+      setUnits(sortUnits(data));
     } catch (error) {
-      console.log('Error:', error);
+      console.log('Error fetching units:', error);
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <ScrollView style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.title}>{wardName}</Text>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={[styles.header, { paddingTop: Math.max(insets.top, 20) + 52 }]}>
+        <Text style={styles.title} numberOfLines={1}>{displayWardName}</Text>
         <Text style={styles.subtitle}>Select your Unit</Text>
       </View>
 
       {loading ? (
-        <ActivityIndicator size="large" color="#1a4c8b" style={{ marginTop: 40 }} />
+        <ActivityIndicator size="large" color={DarkThemeColors.primaryLight} style={{ marginTop: 40 }} />
       ) : units.length === 0 ? (
         <View style={styles.emptyState}>
-          <Text style={styles.emptyText}>No units found</Text>
+          <Text style={styles.emptyText}>No units found in this ward</Text>
         </View>
       ) : (
         <View style={styles.list}>
@@ -59,10 +65,17 @@ export default function UnitsScreen() {
             <TouchableOpacity
               key={unit.id}
               style={styles.card}
-              onPress={() => router.push(`/families?unitId=${unit.id}&unitName=${unit.name}&wardId=${wardId}&wardName=${wardName}`)}
+              onPress={() => router.push(`/families?unitId=${unit.id}&unitName=${encodeURIComponent(unit.name)}&wardId=${wardId}&wardName=${encodeURIComponent(displayWardName)}`)}
+              activeOpacity={0.75}
             >
-              <View>
-                <Text style={styles.unitName}>{unit.name}</Text>
+              <View style={styles.cardLeft}>
+                <View style={styles.iconWrap}>
+                  <Text style={styles.iconText}>🏘️</Text>
+                </View>
+                <View style={styles.cardTextWrap}>
+                  <Text style={styles.unitName} numberOfLines={1}>{unit.name}</Text>
+                  <Text style={styles.unitSub}>Tap to view families</Text>
+                </View>
               </View>
               <Text style={styles.arrow}>›</Text>
             </TouchableOpacity>
@@ -76,55 +89,95 @@ export default function UnitsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#eef6ff',
+    backgroundColor: DarkThemeColors.background,
   },
   header: {
-    backgroundColor: '#1a4c8b',
-    paddingBottom: 25,
+    backgroundColor: '#0a1628',
+    paddingBottom: 24,
     paddingHorizontal: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: DarkThemeColors.surfaceBorder,
   },
   title: {
-    color: 'white',
+    color: DarkThemeColors.textWhite,
     fontSize: 22,
-    fontWeight: 'bold',
+    fontWeight: '800',
+    textAlign: 'center',
+    letterSpacing: 0.3,
   },
   subtitle: {
-    color: '#cce0ff',
+    color: '#93c5fd',
     fontSize: 14,
     marginTop: 4,
+    textAlign: 'center',
+    letterSpacing: 0.5,
   },
   list: {
-    padding: 15,
+    padding: 16,
     gap: 10,
   },
-  emptyState: {
-    flex: 1,
-    alignItems: 'center',
-    marginTop: 40,
-  },
-  emptyText: {
-    fontSize: 16,
-    color: '#888',
-  },
   card: {
-    backgroundColor: 'white',
-    padding: 20,
-    borderRadius: 10,
+    backgroundColor: DarkThemeColors.surface,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: DarkThemeColors.surfaceBorder,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    shadowColor: '#000000',
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
     elevation: 2,
-    shadowColor: '#000',
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
+  },
+  cardLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+    paddingRight: 8,
+  },
+  iconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: DarkThemeColors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: DarkThemeColors.surfaceBorder,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  iconText: {
+    fontSize: 18,
+  },
+  cardTextWrap: {
+    flex: 1,
   },
   unitName: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#1a4c8b',
+    fontSize: 16,
+    fontWeight: '700',
+    color: DarkThemeColors.textPrimary,
+  },
+  unitSub: {
+    fontSize: 12,
+    color: DarkThemeColors.textSecondary,
+    marginTop: 2,
   },
   arrow: {
-    fontSize: 24,
-    color: '#1a4c8b',
+    fontSize: 22,
+    color: DarkThemeColors.textMuted,
+    fontWeight: '300',
+  },
+  emptyState: {
+    alignItems: 'center',
+    padding: 30,
+  },
+  emptyText: {
+    color: DarkThemeColors.textMuted,
+    fontSize: 15,
   },
 });

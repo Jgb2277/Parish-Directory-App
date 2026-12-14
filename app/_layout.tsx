@@ -1,10 +1,10 @@
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router/react-navigation";
 import { Stack, useRouter, useSegments } from 'expo-router';
+import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router/react-navigation";
 import { StatusBar } from 'expo-status-bar';
 import { onAuthStateChanged } from 'firebase/auth';
 import { useEffect, useState } from 'react';
-import { ImageBackground, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, ImageBackground, StyleSheet, View } from 'react-native';
 import 'react-native-reanimated';
 import { auth } from '../firebaseConfig';
 
@@ -16,7 +16,7 @@ function ChurchHeaderBackground() {
       imageStyle={styles.headerBackgroundImage}
       resizeMode="cover"
     >
-      <View style={styles.headerOverlay} />
+      <View style={styles.headerOverlay} pointerEvents="none" />
     </ImageBackground>
   );
 }
@@ -31,15 +31,22 @@ const styles = StyleSheet.create({
     transform: [{ scale: 1.05 }],
   },
   headerOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0, 0, 0, 0.28)',
   },
 });
 
 const commonHeaderOptions = {
- headerBackButtonDisplayMode: 'minimal' as const,
+  headerBackButtonDisplayMode: 'minimal' as const,
   headerTransparent: true,
   headerTintColor: 'white',
+  headerShadowVisible: false,
+};
+
+const solidAdminHeaderOptions = {
+  headerBackButtonDisplayMode: 'minimal' as const,
+  headerStyle: { backgroundColor: '#0d182b' },
+  headerTintColor: '#ffffff',
   headerShadowVisible: false,
 };
 
@@ -54,60 +61,123 @@ export default function RootLayout() {
   const segments = useSegments();
   const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [routeReady, setRouteReady] = useState(false);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
-      setUser(firebaseUser);  
+      setUser(firebaseUser);
       setLoading(false);
     });
     return unsubscribe;
   }, []);
 
- useEffect(() => {
+  useEffect(() => {
     if (loading) return;
 
-    const inAuthGroup = segments[0] === '(tabs)';
     const inPending = segments[0] === 'pending';
-    const inAdmin = segments[0] === 'admin';
     const inLogin = segments[0] === 'login';
     const inRegister = segments[0] === 'register';
+    const inForgotPassword = segments[0] === 'forgotpassword';
+    const isAdminRoute = segments[0] === 'admin' || segments[0] === 'adminscreens';
 
     if (!user) {
-      if (!inLogin && !inRegister) {
+      if (!inLogin && !inRegister && !inForgotPassword) {
+        setRouteReady(false);
         router.replace('/login');
+      } else {
+        setRouteReady(true);
       }
       return;
     }
 
+    let cancelled = false;
+
     const checkUserStatus = async () => {
-      const { doc, getDoc } = await import('firebase/firestore');
-      const { db } = await import('../firebaseConfig');
-      
-      const userDoc = await getDoc(doc(db, 'users', user.uid));
-      
-      if (!userDoc.exists()) {
-        // Admin — only redirect if on login/register/pending
-        if (inLogin || inRegister || inPending) {
+      try {
+        const { doc, getDoc } = await import('firebase/firestore');
+        const { db } = await import('../firebaseConfig');
+
+        const userDoc = await getDoc(doc(db, 'users', user.uid));
+        if (cancelled) return;
+
+        if (!userDoc.exists()) {
+          // A user with no Firestore profile is NEVER an admin
+          if (!inLogin && !inRegister && !inForgotPassword) {
+            setRouteReady(false);
+            router.replace('/login');
+          } else {
+            setRouteReady(true);
+          }
+          return;
+        }
+
+        const userData = userDoc.data();
+        const isAdmin = userData?.role === 'admin' && userData?.status === 'approved';
+        const status = userData?.status;
+
+        if (status === 'pending') {
+          if (!inPending) {
+            setRouteReady(false);
+            router.replace('/pending');
+          } else {
+            setRouteReady(true);
+          }
+        } else if (status === 'rejected') {
+          if (!inLogin && !inForgotPassword) {
+            setRouteReady(false);
+            router.replace('/login');
+          } else {
+            setRouteReady(true);
+          }
+        } else if (status === 'approved') {
+          // Block non-admin users from accessing /admin or /adminscreens/*
+          if (isAdminRoute && !isAdmin) {
+            setRouteReady(false);
+            router.replace('/(tabs)');
+            return;
+          }
+
+          if (inLogin || inRegister || inPending || inForgotPassword) {
+            setRouteReady(false);
+            router.replace('/(tabs)');
+          } else {
+            setRouteReady(true);
+          }
+        } else {
+          // Unknown status fallback
+          if (!inLogin && !inRegister && !inForgotPassword) {
+            setRouteReady(false);
+            router.replace('/login');
+          } else {
+            setRouteReady(true);
+          }
+        }
+      } catch (error) {
+        console.warn('Error verifying user status:', error);
+        if (cancelled) return;
+        // Fail-safe: never grant elevated privileges on error
+        if (isAdminRoute) {
           router.replace('/(tabs)');
         }
-        return;
-      }
-
-      const userData = userDoc.data();
-
-      if (userData.status === 'pending') {
-        if (!inPending) router.replace('/pending');
-      } else if (userData.status === 'approved') {
-        if (inLogin || inRegister || inPending) {
-          router.replace('/(tabs)');
-        }
-      } else if (userData.status === 'rejected') {
-        if (!inLogin) router.replace('/login');
+        setRouteReady(true);
       }
     };
 
     checkUserStatus();
-  }, [user, loading]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, loading, segments]);
+
+  if (loading) {
+    return (
+      <View style={gateStyles.loadingScreen}>
+        <ActivityIndicator size="large" color="#3b82f6" />
+        <StatusBar style="light" />
+      </View>
+    );
+  }
 
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
@@ -116,103 +186,122 @@ export default function RootLayout() {
         <Stack.Screen name="login" options={{ headerShown: false }} />
         <Stack.Screen name="register" options={{ headerShown: false }} />
         <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
-<Stack.Screen
-  name="directory"
-  options={{
-    ...commonHeaderOptions,
-    title: '',
-  }}
-/>
-<Stack.Screen name="units" options={{ title: '', ...commonHeaderOptions }} />
-<Stack.Screen name="families" options={{ title: '', ...commonHeaderOptions }} />
-<Stack.Screen name="familydetail" options={{ title: '', ...commonHeaderOptions }} />
-<Stack.Screen name="masstimings" options={{ title: '',  ...commonHeaderOptions }} />
-<Stack.Screen name="events" options={{ title: '', ...commonHeaderOptions }} />
-<Stack.Screen name="announcements" options={{ title: '', ...commonHeaderOptions }} />
+        <Stack.Screen
+          name="directory"
+          options={{
+            ...commonHeaderOptions,
+            title: '',
+          }}
+        />
+        <Stack.Screen name="units" options={{ title: '', ...commonHeaderOptions }} />
+        <Stack.Screen name="families" options={{ title: '', ...commonHeaderOptions }} />
+        <Stack.Screen name="familydetail" options={{ title: '', ...commonHeaderOptions }} />
+        <Stack.Screen name="masstimings" options={{ title: '', ...commonHeaderOptions }} />
+        <Stack.Screen name="events" options={{ title: '', ...commonHeaderOptions }} />
+        <Stack.Screen name="announcements" options={{ title: '', ...commonHeaderOptions }} />
         <Stack.Screen name="pending" options={{ headerShown: false }} />
-<Stack.Screen name="admin" options={{ title: 'Admin Panel', ...commonHeaderOptions }} />
-      <Stack.Screen 
-  name="adminscreens/addfamily" 
-  options={{ 
-    title: 'Add Family',
-     headerBackButtonDisplayMode: 'minimal',
-    headerStyle: { backgroundColor: '#1a4c8b' },
-    headerTintColor: 'white',
-    headerShadowVisible: false,
-  }} 
-/>
-<Stack.Screen 
-  name="adminscreens/addward" 
-  options={{ 
-    title: 'Add Ward',
-    ...commonHeaderOptions 
-  }} 
-/>
-<Stack.Screen 
-  name="adminscreens/addunit" 
-  options={{ 
-    title: 'Add Unit',
-    ...commonHeaderOptions 
-  }} 
-/>
-<Stack.Screen 
-  name="adminscreens/managedata" 
-  options={{ 
-    title: 'Manage Data',
-    ...commonHeaderOptions 
-  }} 
-/>
-<Stack.Screen 
-  name="adminscreens/addmember" 
-  options={{ 
-    title: 'Add Member',
-    ...commonHeaderOptions 
-  }} 
-/>
-<Stack.Screen 
-  name="adminscreens/addannouncement" 
-  options={{ 
-    title: 'Post Announcement',
-    ...commonHeaderOptions 
-  }} 
-/>
-<Stack.Screen 
-  name="adminscreens/addevent" 
-  options={{ 
-    title: 'Add Event',
-    ...commonHeaderOptions 
-  }} 
-/>
-<Stack.Screen 
-  name="adminscreens/addmasstiming" 
-  options={{ 
-    title: 'Mass Timings',
-    ...commonHeaderOptions 
-  }} 
-/>
-<Stack.Screen 
-  name="adminscreens/manageofficials" 
-  options={{ 
-    title: 'Manage Officials',
-   ...commonHeaderOptions 
-  }} 
-/>
-<Stack.Screen 
-  name="help" 
-  options={{ 
-    title: 'Need Help?',
-    ...commonHeaderOptions 
-  }} 
-/>
-<Stack.Screen 
-  name="adminscreens/managecontacts" 
-  options={{ 
-    title: 'Manage Contacts',
-    ...commonHeaderOptions 
-  }} 
-/>
+        <Stack.Screen name="admin" options={{ headerShown: false }} />
+        <Stack.Screen name="forgotpassword" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="adminscreens/addfamily"
+          options={{
+            title: 'Add Family',
+            ...solidAdminHeaderOptions,
+          }}
+        />
+        <Stack.Screen
+          name="adminscreens/addward"
+          options={{
+            title: 'Add Ward',
+            ...solidAdminHeaderOptions,
+          }}
+        />
+        <Stack.Screen
+          name="adminscreens/addunit"
+          options={{
+            title: 'Add Unit',
+            ...solidAdminHeaderOptions,
+          }}
+        />
+        <Stack.Screen
+          name="adminscreens/managedata"
+          options={{
+            title: 'Manage Data',
+            ...solidAdminHeaderOptions,
+          }}
+        />
+        <Stack.Screen
+          name="adminscreens/addmember"
+          options={{
+            title: 'Add Member',
+            ...solidAdminHeaderOptions,
+          }}
+        />
+        <Stack.Screen
+          name="adminscreens/addannouncement"
+          options={{
+            title: 'Post Announcement',
+            ...solidAdminHeaderOptions,
+          }}
+        />
+        <Stack.Screen
+          name="adminscreens/addevent"
+          options={{
+            title: 'Add Event',
+            ...solidAdminHeaderOptions,
+          }}
+        />
+        <Stack.Screen
+          name="adminscreens/addmasstiming"
+          options={{
+            title: 'Mass Timings',
+            ...solidAdminHeaderOptions,
+          }}
+        />
+        <Stack.Screen
+          name="adminscreens/manageofficials"
+          options={{
+            title: 'Manage Officials',
+            ...solidAdminHeaderOptions,
+          }}
+        />
+        <Stack.Screen
+          name="help"
+          options={{
+            title: 'Need Help?',
+            ...solidAdminHeaderOptions,
+          }}
+        />
+        <Stack.Screen
+          name="adminscreens/managecontacts"
+          options={{
+            title: 'Manage Contacts',
+            ...solidAdminHeaderOptions,
+          }}
+        />
       </Stack>
-      <StatusBar style="auto" />
+      {!routeReady && (
+        <View style={gateStyles.overlayScreen}>
+          <ActivityIndicator size="large" color="#3b82f6" />
+        </View>
+      )}
+      <StatusBar style="light" />
     </ThemeProvider>
   );
 }
+
+const gateStyles = StyleSheet.create({
+  loadingScreen: {
+    flex: 1,
+    backgroundColor: '#090e1a',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  overlayScreen: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: '#090e1a',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 999,
+  },
+});

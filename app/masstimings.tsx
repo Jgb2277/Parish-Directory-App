@@ -1,18 +1,24 @@
-import { StyleSheet, Text, View, ScrollView, ActivityIndicator, TouchableOpacity, Alert, Platform, ImageBackground } from 'react-native';
-import { useState, useEffect } from 'react';
-import { collection, getDocs, addDoc, deleteDoc, doc, query } from 'firebase/firestore';
-import { db } from '../firebaseConfig';
-import { useIsAdmin } from '../hooks/useIsAdmin';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { addDoc, collection, deleteDoc, doc, getDocs, query, where } from 'firebase/firestore';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, ImageBackground, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DEFAULT_CHURCH_ID } from '../constants/church';
+import { DarkThemeColors } from '../constants/theme';
+import { auth, db } from '../firebaseConfig';
+import { useIsAdmin } from '../hooks/useIsAdmin';
+import { sortMassTimings } from '../utils/sort';
 
-const DAY_ORDER = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const LANGUAGES = ['Malayalam', 'English', 'Latin'];
 
 export default function MassTimingsScreen() {
   const { isAdmin } = useIsAdmin();
+  const insets = useSafeAreaInsets();
   const [timings, setTimings] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [editMode, setEditMode] = useState(false);
 
   // Add new timing states
@@ -27,13 +33,23 @@ export default function MassTimingsScreen() {
   }, []);
 
   async function fetchTimings() {
+    if (!auth.currentUser) {
+      setLoading(false);
+      return;
+    }
+    setLoadError(null);
+    setLoading(true);
     try {
-      const snapshot = await getDocs(collection(db, 'masstimings'));
+      const q = query(
+        collection(db, 'masstimings'),
+        where('churchId', '==', DEFAULT_CHURCH_ID)
+      );
+      const snapshot = await getDocs(q);
       const data = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-      data.sort((a: any, b: any) => DAY_ORDER.indexOf(a.day) - DAY_ORDER.indexOf(b.day));
-      setTimings(data);
-    } catch (error) {
-      console.log('Error:', error);
+      setTimings(sortMassTimings(data));
+    } catch (error: any) {
+      console.warn('Error fetching mass timings:', error?.code, error?.message, error);
+      setLoadError(error?.message || 'Failed to load mass timings.');
     } finally {
       setLoading(false);
     }
@@ -65,7 +81,7 @@ export default function MassTimingsScreen() {
 
   function showTimePicker(index: number) {
     const updated = [...massTimings];
-    updated[index] = { ...updated[index], showPicker: true };
+    updated[index] = { ...updated[index], showPicker: !updated[index].showPicker };
     setMassTimings(updated);
   }
 
@@ -92,237 +108,563 @@ export default function MassTimingsScreen() {
       return;
     }
 
+    setSaving(true);
     try {
-      const order = DAY_ORDER.indexOf(selectedDay);
+      const order = DAYS.indexOf(selectedDay);
       await addDoc(collection(db, 'masstimings'), {
         day: selectedDay,
         timings: massTimings.map(t => ({ time: t.timeString, language: t.language })),
         order,
+        churchId: DEFAULT_CHURCH_ID,
         createdAt: new Date().toISOString(),
       });
-
       setSelectedDay('');
       setMassTimings([{ time: new Date(), timeString: '6:00 AM', language: 'Malayalam', showPicker: false }]);
       fetchTimings();
-      Alert.alert('Success', 'Mass timing saved');
-    } catch (error) {
-      Alert.alert('Error', 'Failed to save');
+      Alert.alert('Success', 'Mass timings added');
+    } catch (error: any) {
+      console.error('Error saving mass timings:', error?.code, error?.message, error);
+      Alert.alert('Error', error?.message || 'Failed to save mass timings');
+    } finally {
+      setSaving(false);
     }
   }
 
-  async function handleDelete(id: string, dayName: string) {
-    Alert.alert('Delete', `Delete ${dayName}?`, [
+  async function handleDelete(id: string, day: string) {
+    Alert.alert('Delete', `Delete mass timings for ${day}?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive',
         onPress: async () => {
-          await deleteDoc(doc(db, 'masstimings', id));
-          fetchTimings();
+          try {
+            await deleteDoc(doc(db, 'masstimings', id));
+            fetchTimings();
+          } catch (error: any) {
+            console.error('Error deleting mass timing:', error?.code, error?.message, error);
+            Alert.alert('Error', error?.message || 'Failed to delete mass timings');
+          }
         }
       }
     ]);
   }
 
-  if (loading) return <ActivityIndicator size="large" color="#1a4c8b" style={{ marginTop: 100 }} />;
+  if (loading) {
+    return (
+      <View style={styles.centerContainer}>
+        <ActivityIndicator size="large" color={DarkThemeColors.primaryLight} />
+      </View>
+    );
+  }
 
   return (
-    <ScrollView style={styles.container}>
-
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+    >
       {/* Header */}
       <ImageBackground
-       source={require('../assets/images/header.png')}
-        style={styles.header}
+        source={require('../assets/images/header.png')}
+        style={[styles.header, { paddingTop: Math.max(insets.top, 20) + 52 }]}
         imageStyle={styles.headerImage}
       >
-        <View style={styles.headerOverlay} />
+        <View style={styles.headerOverlay} pointerEvents="none" />
         <View style={styles.headerRow}>
-          <View>
-            <Text style={styles.title}>⛪ Mass Timings</Text>
+          <View style={styles.headerTitles}>
+            <Text style={styles.title}>⛪ Holy Mass Timings</Text>
             <Text style={styles.subtitle}>Marth Mariam Forane Church</Text>
           </View>
           {isAdmin && (
             <TouchableOpacity
               style={[styles.editBtn, editMode && styles.editBtnActive]}
               onPress={() => setEditMode(!editMode)}
+              activeOpacity={0.75}
             >
-              <Text style={styles.editBtnText}>{editMode ? '✕ Close' : '✏️ Edit'}</Text>
+              <Text style={styles.editBtnText}>{editMode ? '✕ Done' : '✏️ Edit'}</Text>
             </TouchableOpacity>
           )}
         </View>
       </ImageBackground>
 
+      {/* Edit Mode — Add New Timing */}
+      {editMode && (
+        <View style={styles.editSection}>
+          <Text style={styles.editSectionTitle}>Add Mass Timing</Text>
+
+          <Text style={styles.inputLabel}>Select Day *</Text>
+          <View style={styles.daySelector}>
+            {DAYS.map((day) => (
+              <TouchableOpacity
+                key={day}
+                style={[styles.dayChip, selectedDay === day && styles.dayChipActive]}
+                onPress={() => setSelectedDay(day)}
+                activeOpacity={0.75}
+              >
+                <Text style={[styles.dayChipText, selectedDay === day && styles.dayChipTextActive]}>
+                  {day.slice(0, 3)}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <Text style={[styles.inputLabel, { marginTop: 12 }]}>Timings & Languages</Text>
+          {massTimings.map((item, index) => (
+            <View key={index} style={styles.timingCardItem}>
+              <View style={styles.timingRow}>
+                <TouchableOpacity
+                  style={styles.timePickerBtn}
+                  onPress={() => showTimePicker(index)}
+                >
+                  <Text style={styles.timePickerText}>🕐 {item.timeString}</Text>
+                </TouchableOpacity>
+
+                <View style={styles.langSelector}>
+                  {LANGUAGES.map((lang) => (
+                    <TouchableOpacity
+                      key={lang}
+                      style={[styles.langChip, item.language === lang && styles.langChipActive]}
+                      onPress={() => updateLanguage(index, lang)}
+                    >
+                      <Text style={[styles.langChipText, item.language === lang && styles.langChipTextActive]}>
+                        {lang.slice(0, 3)}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                {massTimings.length > 1 && (
+                  <TouchableOpacity
+                    style={styles.removeRowBtn}
+                    onPress={() => removeTimingRow(index)}
+                  >
+                    <Text style={styles.removeRowText}>✕</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {item.showPicker && (
+                <View style={styles.pickerContainer}>
+                  <DateTimePicker
+                    value={item.time}
+                    mode="time"
+                    is24Hour={false}
+                    display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                    onChange={(e, date) => onTimeChange(index, e, date)}
+                  />
+                  {Platform.OS === 'ios' && (
+                    <TouchableOpacity
+                      style={styles.pickerDoneBtn}
+                      onPress={() => showTimePicker(index)}
+                    >
+                      <Text style={styles.pickerDoneText}>Done</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
+            </View>
+          ))}
+
+          <TouchableOpacity style={styles.addRowBtn} onPress={addTimingRow} activeOpacity={0.75}>
+            <Text style={styles.addRowText}>+ Add Another Time</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.saveBtn, saving && { opacity: 0.6 }]}
+            onPress={handleSave}
+            disabled={saving}
+            activeOpacity={0.8}
+          >
+            {saving ? (
+              <ActivityIndicator color="white" />
+            ) : (
+              <Text style={styles.saveBtnText}>Save Timings</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* View Mode — Show Timings */}
-      {timings.length === 0 ? (
+      {loadError ? (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorText}>⚠️ {loadError}</Text>
+          <TouchableOpacity style={styles.retryBtn} onPress={fetchTimings}>
+            <Text style={styles.retryBtnText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      ) : timings.length === 0 ? (
         <View style={styles.emptyState}>
-          <Text style={styles.emptyText}>No mass timings added yet</Text>
+          <Text style={styles.emptyText}>No mass timings scheduled yet</Text>
         </View>
       ) : (
         <View style={styles.list}>
           {timings.map((item) => (
             <View key={item.id} style={styles.card}>
               <View style={styles.cardHeader}>
-                <Text style={styles.day}>{item.day}</Text>
+                <View style={styles.dayBadge}>
+                  <Text style={styles.day}>{item.day}</Text>
+                </View>
                 {editMode && (
                   <TouchableOpacity
                     style={styles.deleteBtn}
                     onPress={() => handleDelete(item.id, item.day)}
+                    activeOpacity={0.75}
                   >
                     <Text style={styles.deleteBtnText}>Delete</Text>
                   </TouchableOpacity>
                 )}
               </View>
-              {item.timings && item.timings.map((t: any, i: number) => (
-                <View key={i} style={styles.timingRow}>
-                  <Text style={styles.time}>{t.time}</Text>
-                  <Text style={styles.language}>{t.language}</Text>
-                </View>
-              ))}
-            </View>
-          ))}
-        </View>
-      )}
 
-      {/* Edit Mode — Add New Day */}
-      {editMode && (
-        <View style={styles.editSection}>
-          <Text style={styles.editSectionTitle}>Add New Day</Text>
-
-          <Text style={styles.label}>Select Day *</Text>
-          <TouchableOpacity
-            style={styles.dropdown}
-            onPress={() => setShowDayPicker(!showDayPicker)}
-          >
-            <Text style={selectedDay ? styles.dropdownText : styles.dropdownPlaceholder}>
-              {selectedDay || 'Tap to select day'}
-            </Text>
-            <Text>▼</Text>
-          </TouchableOpacity>
-
-          {showDayPicker && (
-            <View style={styles.dayOptions}>
-              {DAYS.map((day) => {
-                const exists = timings.some(t => t.day === day);
-                return (
-                  <TouchableOpacity
-                    key={day}
-                    style={[styles.dayOption, exists && styles.dayOptionDisabled]}
-                    onPress={() => {
-                      if (!exists) {
-                        setSelectedDay(day);
-                        setShowDayPicker(false);
-                      } else {
-                        Alert.alert('Already Added', `${day} already has timings.`);
-                      }
-                    }}
-                  >
-                    <Text style={[styles.dayOptionText, exists && styles.dayOptionTextDisabled]}>
-                      {day} {exists ? '(added)' : ''}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-
-          <Text style={styles.label}>Mass Timings *</Text>
-          {massTimings.map((timing, index) => (
-            <View key={index} style={styles.timingCard}>
-              <TouchableOpacity style={styles.timePicker} onPress={() => showTimePicker(index)}>
-                <Text style={styles.timePickerText}>🕐 {timing.timeString}</Text>
-                <Text style={styles.timePickerHint}>Tap to change</Text>
-              </TouchableOpacity>
-
-              {timing.showPicker && (
-                <DateTimePicker
-                  value={timing.time}
-                  mode="time"
-                  is24Hour={false}
-                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                  onChange={(event, date) => onTimeChange(index, event, date)}
-                />
-              )}
-
-              <View style={styles.langButtons}>
-                {LANGUAGES.map((lang) => (
-                  <TouchableOpacity
-                    key={lang}
-                    style={[styles.langBtn, timing.language === lang && styles.langBtnSelected]}
-                    onPress={() => updateLanguage(index, lang)}
-                  >
-                    <Text style={[styles.langBtnText, timing.language === lang && styles.langBtnTextSelected]}>
-                      {lang}
-                    </Text>
-                  </TouchableOpacity>
+              <View style={styles.timingsList}>
+                {item.timings?.map((t: any, index: number) => (
+                  <View key={index} style={styles.timingItem}>
+                    <Text style={styles.timingTime}>{t.time}</Text>
+                    <View style={styles.timingLangBadge}>
+                      <Text style={styles.timingLang}>{t.language}</Text>
+                    </View>
+                  </View>
                 ))}
               </View>
-
-              {massTimings.length > 1 && (
-                <TouchableOpacity onPress={() => removeTimingRow(index)}>
-                  <Text style={styles.removeRow}>✕ Remove</Text>
-                </TouchableOpacity>
-              )}
             </View>
           ))}
-
-          <TouchableOpacity style={styles.addRowBtn} onPress={addTimingRow}>
-            <Text style={styles.addRowBtnText}>+ Add Another Time</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.saveButton} onPress={handleSave}>
-            <Text style={styles.saveText}>Save Mass Timing</Text>
-          </TouchableOpacity>
         </View>
       )}
-
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#eef6ff' },
-  header: { paddingBottom: 25, paddingHorizontal: 20, minHeight: 180, justifyContent: 'center', overflow: 'hidden' },
-  headerImage: { resizeMode: 'cover', transform: [{ scale: 1.05 }] },
-  headerOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.28)' },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { color: 'white', fontSize: 22, fontWeight: 'bold' },
-  subtitle: { color: '#cce0ff', fontSize: 13, marginTop: 4 },
-  editBtn: { backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20 },
-  editBtnActive: { backgroundColor: 'rgba(255,0,0,0.3)' },
-  editBtnText: { color: 'white', fontWeight: 'bold', fontSize: 14 },
-  list: { padding: 15, gap: 10 },
-  emptyState: { alignItems: 'center', marginTop: 40 },
-  emptyText: { fontSize: 16, color: '#888' },
-  card: { backgroundColor: 'white', padding: 20, borderRadius: 10, elevation: 2, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 4 },
-  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  day: { fontSize: 18, fontWeight: 'bold', color: '#1a4c8b' },
-  timingRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
-  time: { fontSize: 15, color: '#333', fontWeight: '600' },
-  language: { fontSize: 14, color: '#888' },
-  deleteBtn: { backgroundColor: '#dc3545', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
-  deleteBtnText: { color: 'white', fontSize: 13, fontWeight: 'bold' },
-  editSection: { margin: 15, backgroundColor: 'white', borderRadius: 12, padding: 15, elevation: 2, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 4 },
-  editSectionTitle: { fontSize: 16, fontWeight: 'bold', color: '#1a4c8b', marginBottom: 15 },
-  label: { fontSize: 13, fontWeight: '600', color: '#555', marginBottom: 5, marginTop: 10 },
-  dropdown: { backgroundColor: '#eef6ff', borderRadius: 10, padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 },
-  dropdownText: { fontSize: 15, color: '#333' },
-  dropdownPlaceholder: { fontSize: 15, color: '#aaa' },
-  dayOptions: { backgroundColor: '#eef6ff', borderRadius: 10, marginBottom: 10, overflow: 'hidden' },
-  dayOption: { padding: 13, borderBottomWidth: 1, borderBottomColor: '#eee' },
-  dayOptionDisabled: { backgroundColor: '#f9f9f9' },
-  dayOptionText: { fontSize: 15, color: '#333' },
-  dayOptionTextDisabled: { color: '#bbb' },
-  timingCard: { backgroundColor: '#eef6ff', borderRadius: 10, padding: 12, marginBottom: 10 },
-  timePicker: { backgroundColor: '#eef3fb', borderRadius: 8, padding: 12, marginBottom: 8 },
-  timePickerText: { fontSize: 17, color: '#1a4c8b', fontWeight: 'bold' },
-  timePickerHint: { fontSize: 11, color: '#888', marginTop: 2 },
-  langButtons: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-  langBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: 'white', borderWidth: 1, borderColor: '#ddd' },
-  langBtnSelected: { backgroundColor: '#1a4c8b', borderColor: '#1a4c8b' },
-  langBtnText: { fontSize: 13, color: '#555' },
-  langBtnTextSelected: { color: 'white', fontWeight: '600' },
-  removeRow: { color: '#dc3545', fontSize: 13, textAlign: 'right' },
-  addRowBtn: { backgroundColor: '#eef3fb', padding: 12, borderRadius: 10, alignItems: 'center', marginBottom: 10 },
-  addRowBtnText: { color: '#1a4c8b', fontWeight: '600' },
-  saveButton: { backgroundColor: '#1a4c8b', padding: 16, borderRadius: 10, alignItems: 'center', marginTop: 5, marginBottom: 10 },
-  saveText: { color: 'white', fontSize: 16, fontWeight: 'bold' },
+  container: {
+    flex: 1,
+    backgroundColor: DarkThemeColors.background,
+  },
+  centerContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: DarkThemeColors.background,
+  },
+  header: {
+    backgroundColor: '#0a1628',
+    paddingBottom: 24,
+    paddingHorizontal: 16,
+    minHeight: 180,
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+    borderBottomWidth: 1,
+    borderBottomColor: DarkThemeColors.surfaceBorder,
+  },
+  headerImage: {
+    resizeMode: 'cover',
+    transform: [{ scale: 1.05 }],
+  },
+  headerOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(5, 10, 20, 0.55)',
+  },
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  headerTitles: {
+    flex: 1,
+    paddingRight: 10,
+  },
+  title: {
+    color: DarkThemeColors.textWhite,
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+  },
+  subtitle: {
+    color: '#93c5fd',
+    fontSize: 13,
+    marginTop: 4,
+    letterSpacing: 0.5,
+  },
+  editBtn: {
+    backgroundColor: 'rgba(43, 108, 176, 0.3)',
+    borderWidth: 1,
+    borderColor: DarkThemeColors.surfaceBorder,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+  },
+  editBtnActive: {
+    backgroundColor: 'rgba(239, 68, 68, 0.3)',
+    borderColor: 'rgba(239, 68, 68, 0.5)',
+  },
+  editBtnText: {
+    color: DarkThemeColors.textWhite,
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  editSection: {
+    margin: 16,
+    backgroundColor: DarkThemeColors.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: DarkThemeColors.surfaceBorder,
+    padding: 16,
+    shadowColor: '#000000',
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+  },
+  editSectionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: DarkThemeColors.textPrimary,
+    marginBottom: 12,
+  },
+  inputLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: DarkThemeColors.textSecondary,
+    marginBottom: 8,
+  },
+  daySelector: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  dayChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+    backgroundColor: DarkThemeColors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: DarkThemeColors.surfaceBorder,
+  },
+  dayChipActive: {
+    backgroundColor: DarkThemeColors.primary,
+    borderColor: DarkThemeColors.primaryLight,
+  },
+  dayChipText: {
+    fontSize: 13,
+    color: DarkThemeColors.textSecondary,
+    fontWeight: '600',
+  },
+  dayChipTextActive: {
+    color: 'white',
+  },
+  timingCardItem: {
+    backgroundColor: DarkThemeColors.surfaceElevated,
+    borderRadius: 8,
+    marginBottom: 8,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: DarkThemeColors.surfaceBorder,
+  },
+  timingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  pickerContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+  },
+  pickerDoneBtn: {
+    alignSelf: 'flex-end',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    backgroundColor: DarkThemeColors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: DarkThemeColors.surfaceBorder,
+    borderRadius: 6,
+    marginTop: 4,
+  },
+  pickerDoneText: {
+    color: DarkThemeColors.primaryLight,
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  timePickerBtn: {
+    backgroundColor: DarkThemeColors.inputBackground,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: DarkThemeColors.surfaceBorder,
+  },
+  timePickerText: {
+    fontSize: 13,
+    color: DarkThemeColors.primaryLight,
+    fontWeight: '600',
+  },
+  langSelector: {
+    flexDirection: 'row',
+    gap: 4,
+    flex: 1,
+  },
+  langChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+    borderRadius: 6,
+    backgroundColor: DarkThemeColors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: DarkThemeColors.surfaceBorder,
+  },
+  langChipActive: {
+    backgroundColor: DarkThemeColors.primary,
+    borderColor: DarkThemeColors.primaryLight,
+  },
+  langChipText: {
+    fontSize: 12,
+    color: DarkThemeColors.textSecondary,
+  },
+  langChipTextActive: {
+    color: 'white',
+    fontWeight: '600',
+  },
+  removeRowBtn: {
+    padding: 6,
+  },
+  removeRowText: {
+    color: '#f87171',
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  addRowBtn: {
+    borderWidth: 1,
+    borderColor: DarkThemeColors.primaryLight,
+    borderStyle: 'dashed',
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignItems: 'center',
+    marginTop: 8,
+    marginBottom: 14,
+  },
+  addRowText: {
+    color: DarkThemeColors.primaryLight,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  saveBtn: {
+    backgroundColor: DarkThemeColors.primary,
+    paddingVertical: 14,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  saveBtnText: {
+    color: 'white',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  list: {
+    padding: 16,
+    gap: 12,
+  },
+  emptyState: {
+    alignItems: 'center',
+    padding: 40,
+  },
+  emptyText: {
+    fontSize: 15,
+    color: DarkThemeColors.textMuted,
+  },
+  card: {
+    backgroundColor: DarkThemeColors.surface,
+    borderRadius: 14,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: DarkThemeColors.surfaceBorder,
+    shadowColor: '#000000',
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: DarkThemeColors.surfaceBorder,
+  },
+  dayBadge: {
+    backgroundColor: DarkThemeColors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: DarkThemeColors.surfaceBorder,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  day: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: DarkThemeColors.textPrimary,
+  },
+  deleteBtn: {
+    backgroundColor: 'rgba(239, 68, 68, 0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.4)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  deleteBtnText: {
+    color: '#f87171',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  timingsList: {
+    gap: 8,
+  },
+  timingItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  timingTime: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: DarkThemeColors.textPrimary,
+  },
+  timingLangBadge: {
+    backgroundColor: DarkThemeColors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: DarkThemeColors.surfaceBorder,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  timingLang: {
+    fontSize: 12,
+    color: DarkThemeColors.textSecondary,
+    fontWeight: '500',
+  },
+  errorBox: {
+    margin: 16,
+    padding: 16,
+    borderRadius: 12,
+    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    borderWidth: 1,
+    borderColor: '#ef4444',
+    alignItems: 'center',
+    gap: 10,
+  },
+  errorText: {
+    color: '#fca5a5',
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  retryBtn: {
+    backgroundColor: '#ef4444',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  retryBtnText: {
+    color: 'white',
+    fontWeight: '700',
+    fontSize: 13,
+  },
 });

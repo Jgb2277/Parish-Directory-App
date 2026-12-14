@@ -20,10 +20,14 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DEFAULT_CHURCH_ID } from '../constants/church';
 import { auth, db } from '../firebaseConfig';
+import { sortUnits, sortWards } from '../utils/sort';
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   // User details
   const [fullName, setFullName] = useState('');
@@ -73,7 +77,7 @@ export default function RegisterScreen() {
         ...doc.data(),
       }));
 
-      setWards(data);
+      setWards(sortWards(data));
     } catch (error) {
       console.log('Error fetching wards:', error);
       Alert.alert('Error', 'Unable to load wards');
@@ -98,7 +102,7 @@ export default function RegisterScreen() {
         ...doc.data(),
       }));
 
-      setUnits(data);
+      setUnits(sortUnits(data));
 
       // Reset previously selected unit
       setSelectedUnitId('');
@@ -112,9 +116,10 @@ export default function RegisterScreen() {
   }
 
   async function handleRegister() {
+    const trimmedEmail = email.trim();
     if (
       !fullName ||
-      !email ||
+      !trimmedEmail ||
       !phone ||
       !familyName ||
       !password ||
@@ -135,7 +140,7 @@ export default function RegisterScreen() {
       const userCredential =
         await createUserWithEmailAndPassword(
           auth,
-          email,
+          trimmedEmail,
           password
         );
 
@@ -144,7 +149,7 @@ export default function RegisterScreen() {
       // Save registration request
       await setDoc(doc(db, 'users', user.uid), {
         fullName,
-        email,
+        email: trimmedEmail,
         phone,
 
         // Family information
@@ -160,6 +165,7 @@ export default function RegisterScreen() {
         // Account information
         role: 'user',
         status: 'pending',
+        churchId: DEFAULT_CHURCH_ID,
 
         createdAt: new Date().toISOString(),
       });
@@ -209,18 +215,18 @@ export default function RegisterScreen() {
   return (
     <ScrollView
       style={styles.container}
+      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 30 }}
       showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
     >
       <ImageBackground
-              source={require('../assets/images/header.png')}
-                style={styles.header}
-                imageStyle={styles.headerImage}
-              >
+        source={require('../assets/images/header.png')}
+        style={[styles.header, { paddingTop: Math.max(insets.top, 20) + 20 }]}
+        imageStyle={styles.headerImage}
+      >
+        <View style={styles.headerOverlay} pointerEvents="none" />
 
-      {/* HEADER */}
-          <View style={styles.headerOverlay} />
-          
-            <View style={styles.headerContent}>
+        <View style={styles.headerContent}>
           <Text style={styles.churchName}>
             Marth Mariam Forane Church
           </Text>
@@ -237,8 +243,8 @@ export default function RegisterScreen() {
             Fill in your details to request parish directory access
           </Text>
         </View>
-</ImageBackground>
-  
+      </ImageBackground>
+
 
       {/* FORM */}
       <View style={styles.form}>
@@ -315,7 +321,7 @@ export default function RegisterScreen() {
               style={[
                 styles.option,
                 selectedWardId === ward.id &&
-                  styles.optionSelected,
+                styles.optionSelected,
               ]}
               onPress={() => {
                 setSelectedWardId(ward.id);
@@ -326,7 +332,7 @@ export default function RegisterScreen() {
                 style={[
                   styles.optionText,
                   selectedWardId === ward.id &&
-                    styles.optionTextSelected,
+                  styles.optionTextSelected,
                 ]}
               >
                 {ward.name}
@@ -358,7 +364,7 @@ export default function RegisterScreen() {
                   style={[
                     styles.option,
                     selectedUnitId === unit.id &&
-                      styles.optionSelected,
+                    styles.optionSelected,
                   ]}
                   onPress={() => {
                     setSelectedUnitId(unit.id);
@@ -369,7 +375,7 @@ export default function RegisterScreen() {
                     style={[
                       styles.optionText,
                       selectedUnitId === unit.id &&
-                        styles.optionTextSelected,
+                      styles.optionTextSelected,
                     ]}
                   >
                     {unit.name}
@@ -427,132 +433,135 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#eef6ff',
+    backgroundColor: '#090e1a',
   },
 
- header: {
-    backgroundColor: '#1a4c8b',
-    paddingTop: 120,
-    paddingBottom: 35,
+  header: {
+    backgroundColor: '#0d182b',
+    paddingBottom: 24,
     paddingHorizontal: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 325,
+    minHeight: 200,
     overflow: 'hidden',
   },
-     headerImage: {
-      resizeMode: 'cover',
-      transform: [{ scale: 1.05 }],
-    },
-    headerOverlay: {
-      ...StyleSheet.absoluteFillObject,
-      backgroundColor: 'rgba(0, 0, 0, 0.35)',
-    },
+  headerImage: {
+    resizeMode: 'cover',
+    transform: [{ scale: 1.05 }],
+  },
+  headerOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(5, 10, 20, 0.65)',
+  },
   headerContent: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingTop: 55,
   },
 
   title: {
-    color: 'white',
-    fontSize: 30,
+    color: '#f0f4fc',
+    fontSize: 20,
     fontWeight: 'bold',
     textAlign: 'center',
+    marginTop: 10,
   },
 
   subtitle: {
-    color: 'white',
-    fontSize: 20,
-    marginTop: 6,
+    color: '#94a7c6',
+    fontSize: 13,
+    marginTop: 4,
     textAlign: 'center',
+    paddingHorizontal: 10,
   },
   churchName: {
     color: 'white',
-    fontSize: 20,
-    fontWeight: 'bold',
+    fontSize: 22,
+    fontWeight: '800',
     textAlign: 'center',
     paddingHorizontal: 20,
+    letterSpacing: 0.3,
   },
 
   location: {
-    color: '#cce0ff',
+    color: '#93c5fd',
     fontSize: 14,
-    marginTop: 5,
+    marginTop: 3,
   },
 
   form: {
-    padding: 25,
+    padding: 24,
   },
 
   label: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#555',
-    marginBottom: 5,
+    color: '#94a7c6',
+    marginBottom: 6,
   },
 
   input: {
-    backgroundColor: 'white',
-    borderRadius: 10,
+    backgroundColor: '#101a2e',
+    borderRadius: 12,
     padding: 14,
     fontSize: 15,
     marginBottom: 15,
-    elevation: 2,
+    borderWidth: 1,
+    borderColor: '#1c2d4c',
+    color: '#f0f4fc',
     shadowColor: '#000',
-    shadowOpacity: 0.08,
+    shadowOpacity: 0.15,
     shadowRadius: 4,
-    color: '#333',
+    elevation: 2,
   },
 
   sectionTitle: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#1a4c8b',
-    marginTop: 5,
+    color: '#f0f4fc',
+    marginTop: 12,
     marginBottom: 10,
   },
 
   option: {
-    backgroundColor: 'white',
+    backgroundColor: '#101a2e',
     padding: 14,
-    borderRadius: 10,
+    borderRadius: 12,
     marginBottom: 8,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    borderWidth: 2,
-    borderColor: 'transparent',
+    borderWidth: 1.5,
+    borderColor: '#1c2d4c',
   },
 
   optionSelected: {
-    borderColor: '#1a4c8b',
-    backgroundColor: '#eef3fb',
+    borderColor: '#3b82f6',
+    backgroundColor: 'rgba(59, 130, 246, 0.15)',
   },
 
   optionText: {
     fontSize: 15,
-    color: '#333',
+    color: '#94a7c6',
   },
 
   optionTextSelected: {
-    color: '#1a4c8b',
+    color: '#ffffff',
     fontWeight: 'bold',
   },
 
   noUnits: {
-    color: '#888',
+    color: '#627694',
     fontSize: 14,
     marginBottom: 10,
   },
 
   registerButton: {
-    backgroundColor: '#1a4c8b',
+    backgroundColor: '#2b6cb0',
     padding: 16,
-    borderRadius: 10,
+    borderRadius: 12,
     alignItems: 'center',
-    marginTop: 15,
+    marginTop: 16,
+    shadowColor: '#2b6cb0',
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 4,
   },
 
   registerText: {
@@ -568,7 +577,8 @@ const styles = StyleSheet.create({
   },
 
   backText: {
-    color: '#1a4c8b',
+    color: '#3b82f6',
     fontSize: 14,
+    fontWeight: '600',
   },
 });

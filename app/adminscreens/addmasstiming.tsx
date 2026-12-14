@@ -1,21 +1,24 @@
 import { StyleSheet, Text, View, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform } from 'react-native';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'expo-router';
-import { collection, addDoc, getDocs, deleteDoc, doc, query, orderBy } from 'firebase/firestore';
+
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { collection, addDoc, getDocs, deleteDoc, doc, query, where, orderBy } from 'firebase/firestore';
 import { db } from '../../firebaseConfig';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { DEFAULT_CHURCH_ID } from '../../constants/church';
+import { sortMassTimings } from '../../utils/sort';
 
-// Day order for sorting
-const DAY_ORDER = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-// Fixed day options — no typing allowed
+// Fixed day order & options — no typing allowed
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 const LANGUAGES = ['Malayalam', 'English', 'Latin'];
 
 export default function AddMassTimingScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [timings, setTimings] = useState<any[]>([]);
   
   // Selected day from dropdown
@@ -33,18 +36,18 @@ export default function AddMassTimingScreen() {
 
   // Fetch existing timings and sort by day order
   async function fetchTimings() {
+    setLoadError(null);
     try {
-      const snapshot = await getDocs(collection(db, 'masstimings'));
+      const q = query(
+        collection(db, 'masstimings'),
+        where('churchId', '==', DEFAULT_CHURCH_ID)
+      );
+      const snapshot = await getDocs(q);
       const data = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-      
-      // Sort by DAY_ORDER
-      data.sort((a: any, b: any) => {
-        return DAY_ORDER.indexOf(a.day) - DAY_ORDER.indexOf(b.day);
-      });
-      
-      setTimings(data);
-    } catch (error) {
-      console.log('Error:', error);
+      setTimings(sortMassTimings(data));
+    } catch (error: any) {
+      console.error('Error fetching mass timings:', error?.code, error?.message, error);
+      setLoadError(error?.message || 'Failed to load existing mass timings.');
     }
   }
 
@@ -79,10 +82,10 @@ export default function AddMassTimingScreen() {
     setMassTimings(updated);
   }
 
-  // Show time picker for a specific row
+  // Show / toggle time picker for a specific row
   function showTimePicker(index: number) {
     const updated = [...massTimings];
-    updated[index] = { ...updated[index], showPicker: true };
+    updated[index] = { ...updated[index], showPicker: !updated[index].showPicker };
     setMassTimings(updated);
   }
 
@@ -104,22 +107,26 @@ export default function AddMassTimingScreen() {
       return;
     }
 
-    // Check for duplicate day in Firestore
-    const snapshot = await getDocs(collection(db, 'masstimings'));
-    const existingDays = snapshot.docs.map(d => (d.data() as any).day);
-    
-    if (existingDays.includes(selectedDay)) {
-      Alert.alert(
-        'Day Already Exists',
-        'Mass timings for this day already exist. Please edit the existing day.'
-      );
-      return;
-    }
-
     setLoading(true);
     try {
-      // Calculate order based on DAY_ORDER
-      const order = DAY_ORDER.indexOf(selectedDay);
+      // Check for duplicate day in Firestore
+      const q = query(
+        collection(db, 'masstimings'),
+        where('churchId', '==', DEFAULT_CHURCH_ID)
+      );
+      const snapshot = await getDocs(q);
+      const existingDays = snapshot.docs.map(d => (d.data() as any).day);
+
+      if (existingDays.includes(selectedDay)) {
+        Alert.alert(
+          'Day Already Exists',
+          'Mass timings for this day already exist. Please edit the existing day.'
+        );
+        return;
+      }
+
+      // Calculate order based on DAYS order
+      const order = DAYS.indexOf(selectedDay);
 
       await addDoc(collection(db, 'masstimings'), {
         day: selectedDay,
@@ -128,6 +135,7 @@ export default function AddMassTimingScreen() {
           language: t.language,
         })),
         order,
+        churchId: DEFAULT_CHURCH_ID,
         createdAt: new Date().toISOString(),
       });
 
@@ -140,8 +148,9 @@ export default function AddMassTimingScreen() {
           }
         }
       ]);
-    } catch (error) {
-      Alert.alert('Error', 'Failed to save');
+    } catch (error: any) {
+      console.error('Error saving mass timing:', error?.code, error?.message, error);
+      Alert.alert('Error', error?.message || 'Failed to save');
     } finally {
       setLoading(false);
     }
@@ -154,16 +163,36 @@ export default function AddMassTimingScreen() {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
-          await deleteDoc(doc(db, 'masstimings', id));
-          fetchTimings();
+          try {
+            await deleteDoc(doc(db, 'masstimings', id));
+            fetchTimings();
+          } catch (error: any) {
+            console.error('Error deleting mass timing:', error?.code, error?.message, error);
+            Alert.alert('Error', error?.message || 'Failed to delete mass timing');
+          }
         }
       }
     ]);
   }
 
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={styles.form}>
+
+        {/* Load Error Banner */}
+        {loadError && (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorBannerText}>⚠️ {loadError}</Text>
+            <TouchableOpacity style={styles.retryBtn} onPress={fetchTimings}>
+              <Text style={styles.retryBtnText}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* Existing Timings */}
         {timings.length > 0 && (
@@ -256,13 +285,23 @@ export default function AddMassTimingScreen() {
 
             {/* Native Time Picker */}
             {timing.showPicker && (
-              <DateTimePicker
-                value={timing.time}
-                mode="time"
-                is24Hour={false}
-                display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                onChange={(event, date) => onTimeChange(index, event, date)}
-              />
+              <View style={{ alignItems: 'center', marginVertical: 8 }}>
+                <DateTimePicker
+                  value={timing.time}
+                  mode="time"
+                  is24Hour={false}
+                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                  onChange={(event, date) => onTimeChange(index, event, date)}
+                />
+                {Platform.OS === 'ios' && (
+                  <TouchableOpacity
+                    style={{ alignSelf: 'flex-end', paddingHorizontal: 12, paddingVertical: 6, backgroundColor: '#eef3fb', borderRadius: 6, marginTop: 4 }}
+                    onPress={() => showTimePicker(index)}
+                  >
+                    <Text style={{ color: '#1a4c8b', fontWeight: '700', fontSize: 13 }}>Done</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
             )}
 
             {/* Language Buttons */}
@@ -317,39 +356,43 @@ export default function AddMassTimingScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#eef6ff' },
+  container: { flex: 1, backgroundColor: '#090e1a' },
   form: { padding: 20 },
-  sectionTitle: { fontSize: 16, fontWeight: 'bold', color: '#1a4c8b', marginBottom: 10, marginTop: 15 },
-  label: { fontSize: 13, fontWeight: '600', color: '#555', marginBottom: 5, marginTop: 10 },
-  dropdown: { backgroundColor: 'white', borderRadius: 10, padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', elevation: 2, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 4, marginBottom: 5 },
-  dropdownText: { fontSize: 15, color: '#333' },
-  dropdownPlaceholder: { fontSize: 15, color: '#aaa' },
-  dropdownArrow: { fontSize: 12, color: '#888' },
-  dayOptions: { backgroundColor: 'white', borderRadius: 10, marginBottom: 15, elevation: 3, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 4, overflow: 'hidden' },
-  dayOption: { padding: 14, borderBottomWidth: 1, borderBottomColor: '#f0f0f0' },
-  dayOptionSelected: { backgroundColor: '#eef3fb' },
-  dayOptionDisabled: { backgroundColor: '#f9f9f9' },
-  dayOptionText: { fontSize: 15, color: '#333' },
-  dayOptionTextSelected: { color: '#1a4c8b', fontWeight: 'bold' },
-  dayOptionTextDisabled: { color: '#bbb' },
-  timingCard: { backgroundColor: 'white', borderRadius: 10, padding: 15, marginBottom: 10, elevation: 2, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 4 },
-  timePicker: { backgroundColor: '#eef3fb', borderRadius: 8, padding: 12, marginBottom: 10 },
-  timePickerText: { fontSize: 18, color: '#1a4c8b', fontWeight: 'bold' },
-  timePickerHint: { fontSize: 11, color: '#888', marginTop: 2 },
+  sectionTitle: { fontSize: 16, fontWeight: 'bold', color: '#f0f4fc', marginBottom: 10, marginTop: 15 },
+  label: { fontSize: 13, fontWeight: '600', color: '#94a7c6', marginBottom: 5, marginTop: 10 },
+  dropdown: { backgroundColor: '#101a2e', borderRadius: 12, padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderWidth: 1, borderColor: '#1c2d4c', marginBottom: 5 },
+  dropdownText: { fontSize: 15, color: '#f0f4fc' },
+  dropdownPlaceholder: { fontSize: 15, color: '#627694' },
+  dropdownArrow: { fontSize: 12, color: '#94a7c6' },
+  dayOptions: { backgroundColor: '#101a2e', borderRadius: 12, marginBottom: 15, borderWidth: 1, borderColor: '#1c2d4c', overflow: 'hidden' },
+  dayOption: { padding: 14, borderBottomWidth: 1, borderBottomColor: '#1c2d4c' },
+  dayOptionSelected: { backgroundColor: '#16233d' },
+  dayOptionDisabled: { backgroundColor: '#0c1322' },
+  dayOptionText: { fontSize: 15, color: '#94a7c6' },
+  dayOptionTextSelected: { color: '#ffffff', fontWeight: 'bold' },
+  dayOptionTextDisabled: { color: '#4a5568' },
+  timingCard: { backgroundColor: '#101a2e', borderRadius: 14, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: '#1c2d4c' },
+  timePicker: { backgroundColor: '#16233d', borderRadius: 10, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: '#1c2d4c' },
+  timePickerText: { fontSize: 18, color: '#93c5fd', fontWeight: 'bold' },
+  timePickerHint: { fontSize: 11, color: '#627694', marginTop: 2 },
   langButtons: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-  langBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: '#eef6ff', borderWidth: 1, borderColor: '#ddd' },
-  langBtnSelected: { backgroundColor: '#1a4c8b', borderColor: '#1a4c8b' },
-  langBtnText: { fontSize: 13, color: '#555' },
+  langBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: '#16233d', borderWidth: 1, borderColor: '#1c2d4c' },
+  langBtnSelected: { backgroundColor: '#2b6cb0', borderColor: '#3b82f6' },
+  langBtnText: { fontSize: 13, color: '#94a7c6' },
   langBtnTextSelected: { color: 'white', fontWeight: '600' },
   removeRowBtn: { alignSelf: 'flex-end', marginTop: 5 },
-  removeRowBtnText: { color: '#dc3545', fontSize: 13 },
-  addRowBtn: { backgroundColor: '#eef3fb', padding: 12, borderRadius: 10, alignItems: 'center', marginBottom: 15 },
-  addRowBtnText: { color: '#1a4c8b', fontWeight: '600' },
-  saveButton: { backgroundColor: '#1a4c8b', padding: 16, borderRadius: 10, alignItems: 'center', marginTop: 5, marginBottom: 30 },
+  removeRowBtnText: { color: '#ef4444', fontSize: 13 },
+  addRowBtn: { backgroundColor: '#16233d', padding: 12, borderRadius: 10, alignItems: 'center', marginBottom: 15, borderWidth: 1, borderColor: '#1c2d4c' },
+  addRowBtnText: { color: '#93c5fd', fontWeight: '600' },
+  saveButton: { backgroundColor: '#2b6cb0', padding: 16, borderRadius: 12, alignItems: 'center', marginTop: 5, marginBottom: 30, shadowColor: '#2b6cb0', shadowOpacity: 0.35, shadowRadius: 8, elevation: 4 },
   saveText: { color: 'white', fontSize: 16, fontWeight: 'bold' },
-  existingCard: { backgroundColor: 'white', padding: 15, borderRadius: 10, marginBottom: 10, flexDirection: 'row', alignItems: 'center', elevation: 2, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 4 },
-  existingDay: { fontSize: 15, fontWeight: 'bold', color: '#1a4c8b', marginBottom: 4 },
-  existingTiming: { fontSize: 13, color: '#555' },
-  deleteBtn: { backgroundColor: '#dc3545', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
-  deleteBtnText: { color: 'white', fontSize: 13, fontWeight: 'bold' },
+  existingCard: { backgroundColor: '#101a2e', padding: 16, borderRadius: 14, marginBottom: 10, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#1c2d4c' },
+  existingDay: { fontSize: 15, fontWeight: 'bold', color: '#f0f4fc', marginBottom: 4 },
+  existingTiming: { fontSize: 13, color: '#94a7c6' },
+  deleteBtn: { backgroundColor: 'rgba(239, 68, 68, 0.2)', borderWidth: 1, borderColor: '#ef4444', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
+  deleteBtnText: { color: '#ef4444', fontSize: 13, fontWeight: 'bold' },
+  errorBanner: { backgroundColor: 'rgba(239, 68, 68, 0.15)', borderWidth: 1, borderColor: '#ef4444', borderRadius: 12, padding: 14, marginBottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  errorBannerText: { color: '#fca5a5', fontSize: 13, flex: 1 },
+  retryBtn: { backgroundColor: '#ef4444', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+  retryBtnText: { color: 'white', fontSize: 12, fontWeight: '700' },
 });

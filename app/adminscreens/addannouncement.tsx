@@ -1,11 +1,14 @@
-import { StyleSheet, Text, View, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert } from 'react-native';
-import { useState } from 'react';
 import { useRouter } from 'expo-router';
-import { collection, addDoc } from 'firebase/firestore';
+import { addDoc, collection } from 'firebase/firestore';
+import { useState } from 'react';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DEFAULT_CHURCH_ID } from '../../constants/church';
 import { db } from '../../firebaseConfig';
 
 export default function AddAnnouncementScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
   const [type, setType] = useState('general');
   const [title, setTitle] = useState('');
@@ -27,6 +30,7 @@ export default function AddAnnouncementScreen() {
         name: type === 'death' ? name : '',
         date,
         details,
+        churchId: DEFAULT_CHURCH_ID,
         createdAt: new Date().toISOString(),
       });
 
@@ -41,7 +45,12 @@ export default function AddAnnouncementScreen() {
   }
 
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={styles.form}>
 
         <Text style={styles.label}>Type *</Text>
@@ -120,16 +129,16 @@ export default function AddAnnouncementScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#eef6ff' },
+  container: { flex: 1, backgroundColor: '#090e1a' },
   form: { padding: 20 },
-  label: { fontSize: 13, fontWeight: '600', color: '#555', marginBottom: 5, marginTop: 10 },
+  label: { fontSize: 13, fontWeight: '600', color: '#94a7c6', marginBottom: 6, marginTop: 10 },
   typeRow: { flexDirection: 'row', gap: 10, marginBottom: 15 },
-  typeBtn: { flex: 1, padding: 12, borderRadius: 10, backgroundColor: 'white', alignItems: 'center', borderWidth: 2, borderColor: 'transparent', elevation: 2, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 4 },
-  typeBtnSelected: { borderColor: '#1a4c8b', backgroundColor: '#eef3fb' },
-  typeBtnText: { fontSize: 14, color: '#555', fontWeight: '600' },
-  typeBtnTextSelected: { color: '#1a4c8b' },
-  input: { backgroundColor: 'white', borderRadius: 10, padding: 14, fontSize: 15, marginBottom: 10, elevation: 2, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 4, color: '#333' },
+  typeBtn: { flex: 1, padding: 12, borderRadius: 12, backgroundColor: '#101a2e', alignItems: 'center', borderWidth: 1.5, borderColor: '#1c2d4c' },
+  typeBtnSelected: { borderColor: '#3b82f6', backgroundColor: 'rgba(59, 130, 246, 0.15)' },
+  typeBtnText: { fontSize: 14, color: '#94a7c6', fontWeight: '600' },
+  typeBtnTextSelected: { color: '#ffffff', fontWeight: 'bold' },
+  input: { backgroundColor: '#101a2e', borderRadius: 12, padding: 14, fontSize: 15, marginBottom: 10, borderWidth: 1, borderColor: '#1c2d4c', color: '#f0f4fc' },
   textArea: { height: 120, textAlignVertical: 'top' },
-  saveButton: { backgroundColor: '#1a4c8b', padding: 16, borderRadius: 10, alignItems: 'center', marginTop: 15, marginBottom: 30 },
+  saveButton: { backgroundColor: '#2b6cb0', padding: 16, borderRadius: 12, alignItems: 'center', marginTop: 15, marginBottom: 30, shadowColor: '#2b6cb0', shadowOpacity: 0.35, shadowRadius: 8, elevation: 4 },
   saveText: { color: 'white', fontSize: 16, fontWeight: 'bold' },
 });

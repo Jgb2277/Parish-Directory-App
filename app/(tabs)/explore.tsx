@@ -2,11 +2,15 @@ import { useRouter } from 'expo-router';
 import { collection, getDocs, orderBy, query } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, ImageBackground, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DarkThemeColors } from '../../constants/theme';
 import { db } from '../../firebaseConfig';
+import { sortFamiliesAlphabetical, sortMembers } from '../../utils/sort';
 
 export default function ExploreScreen() {
 
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   const [families, setFamilies] = useState<any[]>([]);
   const [members, setMembers] = useState<any[]>([]);
@@ -32,7 +36,7 @@ export default function ExploreScreen() {
         ...doc.data(),
       }));
 
-      setFamilies(data);
+      setFamilies(sortFamiliesAlphabetical(data));
 
          const memberSnapshot = await getDocs(
       collection(db, 'members')
@@ -43,7 +47,7 @@ export default function ExploreScreen() {
       ...doc.data(),
     }));
 
-    setMembers(memberData);
+    setMembers(sortMembers(memberData));
 
     } catch (error) {
       console.log('Error fetching families:', error);
@@ -94,7 +98,7 @@ const filteredFamilies = families
         {/* Header */}
         <ImageBackground
           source={require('../../assets/images/header.png')}
-          style={styles.header}
+          style={[styles.header, { paddingTop: insets.top + 16 }]}
           imageStyle={styles.headerImage}
           onLoadStart={() => setImgLoading(true)}
           onLoadEnd={() => setImgLoading(false)}
@@ -127,7 +131,7 @@ const filteredFamilies = families
 
       <ActivityIndicator
         size="large"
-        color="#1a4c8b"
+        color={DarkThemeColors.primaryLight}
         style={{ marginTop: 40 }}
       />
 
@@ -164,9 +168,10 @@ const filteredFamilies = families
       <TouchableOpacity
         style={styles.card}
         onPress={() =>
-          router.push(
-            `/familydetail?familyId=${item.id}&familyName=${item.familyName}`
-          )
+          router.push({
+            pathname: '/familydetail',
+            params: { familyId: item.id, familyName: item.familyName },
+          })
         }
       >
         <View style={{ flex: 1 }}>
@@ -201,35 +206,35 @@ const filteredFamilies = families
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#eef6ff',
+    backgroundColor: DarkThemeColors.background,
   },
   header: {
-    backgroundColor: '#1a4c8b',
-    paddingTop: 60,
+    backgroundColor: '#0a1628',
     paddingBottom: 30,
     paddingHorizontal: 20,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-end',
     minHeight: 220,
     overflow: 'hidden',
+    borderBottomWidth: 1,
+    borderBottomColor: DarkThemeColors.surfaceBorder,
   },
   headerImage: {
     resizeMode: 'cover',
     transform: [{ scale: 1.05 }],
   },
   headerOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.38)',
-    borderRadius: 24,
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(5, 10, 20, 0.55)',
   },
   title: {
-    color: 'white',
+    color: DarkThemeColors.textWhite,
     fontSize: 22,
     fontWeight: 'bold',
     textAlign: 'center',
   },
   subtitle: {
-    color: '#cce0ff',
+    color: '#93c5fd',
     fontSize: 13,
     marginTop: 4,
     textAlign: 'center',
@@ -238,53 +243,54 @@ const styles = StyleSheet.create({
     padding: 15,
   },
   searchInput: {
-    backgroundColor: 'white',
-    borderRadius: 10,
+    backgroundColor: DarkThemeColors.surface,
+    borderRadius: 12,
     padding: 14,
     fontSize: 16,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    color: '#333',
+    borderWidth: 1,
+    borderColor: DarkThemeColors.surfaceBorder,
+    color: DarkThemeColors.textPrimary,
   },
   emptyState: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    paddingTop: 60,
   },
   emptyText: {
     fontSize: 16,
-    color: '#888',
+    color: DarkThemeColors.textMuted,
   },
   list: {
     padding: 15,
     gap: 10,
   },
   card: {
-    backgroundColor: 'white',
+    backgroundColor: DarkThemeColors.surface,
     padding: 16,
-    borderRadius: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: DarkThemeColors.surfaceBorder,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     elevation: 2,
     shadowColor: '#000',
-    shadowOpacity: 0.1,
+    shadowOpacity: 0.25,
     shadowRadius: 4,
   },
   familyName: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#1a4c8b',
+    color: DarkThemeColors.textPrimary,
   },
   memberName: {
-  fontSize: 14,
-  color: '#555',
-  marginTop: 6,
-},
+    fontSize: 14,
+    color: DarkThemeColors.textSecondary,
+    marginTop: 6,
+  },
   arrow: {
     fontSize: 24,
-    color: '#1a4c8b',
+    color: DarkThemeColors.textMuted,
   },
 });
