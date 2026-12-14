@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
-import { signInWithEmailAndPassword } from 'firebase/auth';
+import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { useState } from 'react';
 import {
@@ -43,23 +43,51 @@ export default function LoginScreen() {
 
       try {
         const userDoc = await getDoc(doc(db, 'users', signedInUser.uid));
-        if (userDoc.exists()) {
-          const userData = userDoc.data();
-          if (userData?.role !== 'admin' && userData?.status === 'pending') {
-            if (!signedInUser.emailVerified) {
-              router.replace('/verifyemail' as any);
-              return;
-            }
-            if (userData?.emailVerified !== true) {
-              try {
-                await updateDoc(doc(db, 'users', signedInUser.uid), {
-                  emailVerified: true,
-                });
-              } catch {}
-            }
-            router.replace('/pending');
+        if (!userDoc.exists()) {
+          try {
+            await signOut(auth);
+          } catch {}
+          Alert.alert(
+            'Registration Not Found',
+            'Your previous access request was declined or removed by an administrator. Please submit a new Request Access form using this email and password.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Request Access', onPress: () => router.push('/register') },
+            ]
+          );
+          return;
+        }
+
+        const userData = userDoc.data();
+        if (userData?.status === 'rejected') {
+          try {
+            await signOut(auth);
+          } catch {}
+          Alert.alert(
+            'Previous Request Declined',
+            'Your previous access request was declined. Would you like to submit a new request?',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Request Access', onPress: () => router.push('/register') },
+            ]
+          );
+          return;
+        }
+
+        if (userData?.role !== 'admin' && userData?.status === 'pending') {
+          if (!signedInUser.emailVerified) {
+            router.replace('/verifyemail' as any);
             return;
           }
+          if (userData?.emailVerified !== true) {
+            try {
+              await updateDoc(doc(db, 'users', signedInUser.uid), {
+                emailVerified: true,
+              });
+            } catch {}
+          }
+          router.replace('/pending');
+          return;
         }
       } catch {
         // Root auth listener handles routing cleanly if profile lookup is deferred

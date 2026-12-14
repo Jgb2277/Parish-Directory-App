@@ -47,15 +47,36 @@ service cloud.firestore {
                     && request.resource.data.status == 'pending'
                     && !('familyId' in request.resource.data);
 
-      // Updates: only admins can change role, status, or assign familyId.
-      // Parishioners can update contact fields, but role, status, familyId, churchId, and createdAt are immutable.
+      // Updates: admins can update any user; owners can update normal contact fields,
+      // sync verified email state, or re-apply after rejection (status 'rejected' -> 'pending')
+      // without tampering with role, familyId, churchId, or createdAt.
       allow update: if isAdmin() || (
         isOwner(userId)
-        && request.resource.data.role == resource.data.role
-        && request.resource.data.status == resource.data.status
         && request.resource.data.get('familyId', null) == resource.data.get('familyId', null)
         && request.resource.data.get('churchId', null) == resource.data.get('churchId', null)
         && request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null)
+        && (
+          (
+            request.resource.data.role == resource.data.role
+            && request.resource.data.status == resource.data.status
+            && (
+              request.resource.data.get('emailVerified', null) == resource.data.get('emailVerified', null)
+              || (
+                request.resource.data.get('emailVerified', false) == true
+                && request.auth.token.email_verified == true
+              )
+            )
+          ) || (
+            resource.data.status == 'rejected'
+            && request.resource.data.status == 'pending'
+            && request.resource.data.role == 'user'
+            && !('familyId' in request.resource.data)
+            && (
+              request.resource.data.get('emailVerified', false) == false
+              || request.auth.token.email_verified == true
+            )
+          )
+        )
       );
 
       // Only admins can delete user profiles

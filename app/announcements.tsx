@@ -61,6 +61,7 @@ export default function AnnouncementsScreen() {
       const snapshot = await getDocs(q);
       setAnnouncements(sortNewestFirst(snapshot.docs.map(d => ({ id: d.id, ...d.data() }))));
     } catch (error: any) {
+      if (!auth.currentUser || error?.code === 'permission-denied') return;
       console.warn('Error fetching announcements:', error?.code, error?.message, error);
       setLoadError(error?.message || 'Failed to load announcements.');
     } finally {

@@ -64,6 +64,7 @@ export default function EventsScreen() {
       const snapshot = await getDocs(q);
       setEvents(sortNewestFirst(snapshot.docs.map(d => ({ id: d.id, ...d.data() }))));
     } catch (error: any) {
+      if (!auth.currentUser || error?.code === 'permission-denied') return;
       console.warn('Error fetching events:', error?.code, error?.message, error);
       setLoadError(error?.message || 'Failed to load events.');
     } finally {

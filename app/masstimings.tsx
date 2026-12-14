@@ -66,6 +66,7 @@ export default function MassTimingsScreen() {
       const data = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
       setTimings(sortMassTimings(data));
     } catch (error: any) {
+      if (!auth.currentUser || error?.code === 'permission-denied') return;
       console.warn('Error fetching mass timings:', error?.code, error?.message, error);
       setLoadError(error?.message || 'Failed to load mass timings.');
     } finally {

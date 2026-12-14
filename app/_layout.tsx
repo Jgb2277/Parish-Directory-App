@@ -75,9 +75,14 @@ export default function RootLayout() {
         if (cancelled) return;
 
         if (!userDoc.exists()) {
-          // A user with no Firestore profile is NEVER an admin
-          if (!inLogin && !inRegister && !inForgotPassword) {
+          // A user with no Firestore profile is NEVER an admin.
+          // Allow remaining on login, register, verifyemail, or forgotpassword without looping.
+          if (!inLogin && !inRegister && !inForgotPassword && !inVerifyEmail) {
             setRouteReady(false);
+            try {
+              const { signOut } = await import('firebase/auth');
+              await signOut(auth);
+            } catch {}
             router.replace('/login');
           } else {
             setRouteReady(true);
@@ -117,8 +122,15 @@ export default function RootLayout() {
             }
           }
         } else if (status === 'rejected') {
-          if (!inLogin && !inForgotPassword) {
+          if (inRegister) {
+            // Allow register.tsx to complete rejected -> pending re-application without interruption
+            setRouteReady(true);
+          } else if (!inLogin && !inForgotPassword) {
             setRouteReady(false);
+            try {
+              const { signOut } = await import('firebase/auth');
+              await signOut(auth);
+            } catch {}
             router.replace('/login');
           } else {
             setRouteReady(true);

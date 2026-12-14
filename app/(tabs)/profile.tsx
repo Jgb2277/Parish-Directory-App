@@ -711,6 +711,14 @@ export default function ProfileScreen() {
       return;
     }
 
+    if (locationRequests.some((r) => r.status === 'pending')) {
+      Alert.alert(
+        'Request Already Pending',
+        'You already have a pending ward/unit change request awaiting administrator review.'
+      );
+      return;
+    }
+
     setSelectedWardId('');
     setSelectedWardName('');
     setSelectedUnitId('');
@@ -725,6 +733,14 @@ export default function ProfileScreen() {
   async function submitLocationRequest() {
     if (!familyData || !familyDocId) {
       Alert.alert('Error', 'Family information not found');
+      return;
+    }
+
+    if (locationRequests.some((r) => r.status === 'pending')) {
+      Alert.alert(
+        'Request Already Pending',
+        'You already have a pending ward/unit change request awaiting administrator review.'
+      );
       return;
     }
 

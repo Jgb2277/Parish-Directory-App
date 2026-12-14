@@ -289,6 +289,13 @@ export default function AdminScreen() {
   }
 
   async function handleReject(userId: string) {
+    if (userId === auth.currentUser?.uid) {
+      Alert.alert(
+        'Action Not Allowed',
+        'You cannot reject your own administrator account.'
+      );
+      return;
+    }
     if (processingUserId === userId) return;
     Alert.alert(
       'Reject User',

@@ -1,12 +1,20 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useRouter } from 'expo-router';
-import { createUserWithEmailAndPassword, sendEmailVerification } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+} from 'firebase/auth';
 import {
   collection,
+  deleteField,
   doc,
+  getDoc,
   getDocs,
   query,
+  serverTimestamp,
   setDoc,
+  updateDoc,
   where,
 } from 'firebase/firestore';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -342,12 +350,120 @@ export default function RegisterScreen() {
     } catch (error: any) {
       console.log('Registration error:', error);
 
-      if (error.code === 'auth/email-already-in-use') {
-        Alert.alert(
-          'Error',
-          'This email is already registered'
-        );
-      } else if (error.code === 'auth/weak-password') {
+      if (error?.code === 'auth/email-already-in-use') {
+        try {
+          const existingCred = await signInWithEmailAndPassword(auth, trimmedEmail, password);
+          const existingProfileSnap = await getDoc(doc(db, 'users', existingCred.user.uid));
+
+          if (!existingProfileSnap.exists()) {
+            const recoveredPayload: Record<string, any> = {
+              fullName,
+              email: trimmedEmail,
+              phone,
+              familyName: trimmedFamilyName,
+              wardId: selectedWardId,
+              wardName: selectedWardName,
+              unitId: selectedUnitId,
+              unitName: selectedUnitName,
+              role: 'user',
+              status: 'pending',
+              emailVerified: existingCred.user.emailVerified,
+              churchId: DEFAULT_CHURCH_ID,
+              createdAt: serverTimestamp(),
+            };
+
+            if (selectedExistingFamily?.id) {
+              recoveredPayload.selectedFamilyId = selectedExistingFamily.id;
+            }
+
+            await setDoc(doc(db, 'users', existingCred.user.uid), recoveredPayload);
+
+            if (!existingCred.user.emailVerified) {
+              try {
+                await sendEmailVerification(existingCred.user);
+              } catch (verifyErr) {
+                console.warn('Recovery verification email send failed:', verifyErr);
+              }
+              router.replace('/verifyemail' as any);
+            } else {
+              router.replace('/pending');
+            }
+            return;
+          }
+
+          const existingData = existingProfileSnap.data();
+          if (existingData?.status === 'approved' || existingData?.role === 'admin') {
+            router.replace(existingData?.role === 'admin' ? '/admin' : '/(tabs)');
+            Alert.alert(
+              'Account Already Approved',
+              'Your parish directory account is already active.'
+            );
+            return;
+          }
+
+          if (existingData?.status === 'rejected') {
+            await updateDoc(doc(db, 'users', existingCred.user.uid), {
+              fullName: fullName.trim(),
+              email: trimmedEmail,
+              phone: phone.trim(),
+              familyName: trimmedFamilyName,
+              selectedFamilyId: selectedExistingFamily
+                ? selectedExistingFamily.id
+                : deleteField(),
+              wardId: selectedWardId,
+              wardName: selectedWardName,
+              unitId: selectedUnitId,
+              unitName: selectedUnitName,
+              role: 'user',
+              status: 'pending',
+              emailVerified: existingCred.user.emailVerified,
+              updatedAt: serverTimestamp(),
+            });
+
+            if (!existingCred.user.emailVerified) {
+              try {
+                await sendEmailVerification(existingCred.user);
+              } catch (verifyErr) {
+                console.warn('Re-apply verification email send failed:', verifyErr);
+              }
+              router.replace('/verifyemail' as any);
+            } else {
+              router.replace('/pending');
+            }
+            return;
+          }
+
+          Alert.alert(
+            'Request Already Submitted',
+            existingCred.user.emailVerified
+              ? 'Your access request is already pending administrator review.'
+              : 'Your account already exists. Please verify your email address to continue.'
+          );
+          router.replace(
+            !existingCred.user.emailVerified ? ('/verifyemail' as any) : '/pending'
+          );
+          return;
+        } catch (signInErr: any) {
+          if (
+            signInErr?.code === 'auth/wrong-password' ||
+            signInErr?.code === 'auth/invalid-credential'
+          ) {
+            Alert.alert(
+              'Email Already Registered',
+              'This email is already registered. Enter your previous password to resubmit your request, or reset your password first.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Reset Password', onPress: () => router.push('/forgotpassword') },
+              ]
+            );
+          } else {
+            Alert.alert(
+              'Registration Error',
+              signInErr?.message || 'Unable to verify existing account. Please try again.'
+            );
+          }
+        }
+      } else if (error?.code === 'auth/weak-password') {
         Alert.alert(
           'Error',
           'Password must be at least 6 characters'

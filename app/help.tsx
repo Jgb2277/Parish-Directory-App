@@ -54,6 +54,7 @@ export default function HelpScreen() {
       })) as HelpContact[];
       setContacts(sortByOrderThenName(data));
     } catch (error: any) {
+      if (!auth.currentUser || error?.code === 'permission-denied') return;
       console.warn('Error fetching contacts:', error?.code, error?.message, error);
       setLoadError(error?.message || 'Failed to load parish contacts.');
     } finally {
