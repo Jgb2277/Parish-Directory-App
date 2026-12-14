@@ -1,20 +1,23 @@
-import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { Stack, useRouter } from 'expo-router';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
-  ImageBackground,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppButton } from '../components/ui/AppButton';
+import { GroupedCard } from '../components/ui/GroupedCard';
+import { ScreenHeader } from '../components/ui/ScreenHeader';
+import { Theme } from '../constants/theme';
 import { auth } from '../firebaseConfig';
 
 export default function ForgotPasswordScreen() {
@@ -64,75 +67,66 @@ export default function ForgotPasswordScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView
-        style={styles.container}
-        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 30 }}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
+    <View style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <ScreenHeader
+        title="Reset Password"
+        subtitle="Recover account access"
+        showBack
+        onBack={() => router.back()}
+      />
+
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        {/* Header */}
-        <ImageBackground
-          source={require('../assets/images/header.png')}
-          style={[styles.header, { paddingTop: Math.max(insets.top, 20) + 40 }]}
-          imageStyle={styles.headerImage}
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, 20) + 28 },
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.headerOverlay} pointerEvents="none" />
-
-          {/* Back button */}
-          <TouchableOpacity
-            style={[styles.backButton, { top: Math.max(insets.top, 20) + 10 }]}
-            onPress={() => router.back()}
-            activeOpacity={0.75}
-          >
-            <Text style={styles.backButtonText}>‹ Back</Text>
-          </TouchableOpacity>
-
-          <Text style={styles.churchName}>Marth Mariam Forane Church</Text>
-          <Text style={styles.location}>Thuruthy</Text>
-        </ImageBackground>
-
-        {/* Form */}
-        <View style={styles.form}>
           {sent ? (
-            /* ── Success State ── */
-            <View style={styles.successBox}>
-              <Text style={styles.successIcon}>✉️</Text>
-              <Text style={styles.successTitle}>Email Sent!</Text>
+            <GroupedCard style={styles.successCard}>
+              <View style={styles.successIconWell}>
+                <Ionicons
+                  name="checkmark-circle-outline"
+                  size={34}
+                  color={Theme.colors.success}
+                />
+              </View>
+              <Text style={styles.successTitle}>Reset Link Sent</Text>
               <Text style={styles.successBody}>
                 If an account exists for{' '}
                 <Text style={styles.emailHighlight}>{email.trim()}</Text>, you
                 will receive a password reset link shortly.
               </Text>
               <Text style={styles.successHint}>
-                Check your spam folder if it doesn't arrive within a few minutes.
+                Check your spam folder if it does not arrive within a few minutes.
               </Text>
 
-              <TouchableOpacity
-                style={styles.backToLoginButton}
+              <AppButton
+                label="Back to Sign In"
                 onPress={() => router.replace('/login')}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.backToLoginText}>Back to Sign In</Text>
-              </TouchableOpacity>
-            </View>
+                fullWidth
+              />
+            </GroupedCard>
           ) : (
-            /* ── Input State ── */
-            <>
-              <Text style={styles.title}>Forgot Password?</Text>
-              <Text style={styles.subtitle}>
-                Enter your registered email address and we'll send you a link to
-                reset your password.
+            <GroupedCard style={styles.formCard}>
+              <Text style={styles.heading}>Forgot your password?</Text>
+              <Text style={styles.description}>
+                Enter your registered email address and we will send a password
+                reset link to restore access to your account.
               </Text>
 
               <Text style={styles.label}>Email Address</Text>
               <TextInput
                 style={styles.input}
                 placeholder="your@email.com"
-                placeholderTextColor="#8c9ba5"
+                placeholderTextColor={Theme.colors.textMuted}
                 value={email}
                 onChangeText={setEmail}
                 keyboardType="email-address"
@@ -142,203 +136,130 @@ export default function ForgotPasswordScreen() {
                 onSubmitEditing={handleSendReset}
               />
 
-              <TouchableOpacity
-                style={[styles.sendButton, loading && styles.sendButtonDisabled]}
+              <AppButton
+                label="Send Reset Link"
+                icon="mail-outline"
                 onPress={handleSendReset}
+                loading={loading}
                 disabled={loading}
-                activeOpacity={0.8}
-              >
-                {loading ? (
-                  <ActivityIndicator color="white" />
-                ) : (
-                  <Text style={styles.sendButtonText}>Send Reset Email</Text>
-                )}
-              </TouchableOpacity>
+                fullWidth
+              />
 
-              <TouchableOpacity
-                style={styles.cancelButton}
+              <Pressable
+                style={({ pressed }) => [
+                  styles.signInLink,
+                  pressed && styles.pressedOpacity,
+                ]}
                 onPress={() => router.back()}
-                activeOpacity={0.7}
               >
-                <Text style={styles.cancelText}>
+                <Text style={styles.signInText}>
                   Remember your password?{' '}
-                  <Text style={styles.cancelTextBold}>Sign In</Text>
+                  <Text style={styles.signInAccent}>Sign In</Text>
                 </Text>
-              </TouchableOpacity>
-            </>
+              </Pressable>
+            </GroupedCard>
           )}
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    backgroundColor: '#090e1a',
+    backgroundColor: Theme.colors.bg,
   },
-  header: {
-    backgroundColor: '#0d182b',
-    paddingBottom: 35,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 220,
-    overflow: 'hidden',
+  flex: {
+    flex: 1,
   },
-  headerImage: {
-    resizeMode: 'cover',
-    transform: [{ scale: 1.05 }],
+  content: {
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.xl,
   },
-  headerOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(5, 10, 20, 0.65)',
+  formCard: {
+    padding: Theme.spacing.lg,
   },
-  backButton: {
-    position: 'absolute',
-    left: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+  heading: {
+    color: Theme.colors.textPrimary,
+    fontSize: 20,
+    fontWeight: '600',
+    marginBottom: Theme.spacing.xs,
   },
-  backButtonText: {
-    color: 'white',
+  description: {
+    color: Theme.colors.textSecondary,
     fontSize: 14,
-    fontWeight: '700',
-  },
-  churchName: {
-    color: 'white',
-    fontSize: 22,
-    fontWeight: '800',
-    textAlign: 'center',
-    paddingHorizontal: 20,
-    letterSpacing: 0.3,
-  },
-  location: {
-    color: '#93c5fd',
-    fontSize: 14,
-    marginTop: 5,
-    letterSpacing: 0.5,
-  },
-  form: {
-    padding: 24,
-    marginTop: 8,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#f0f4fc',
-    marginBottom: 4,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: '#94a7c6',
-    marginBottom: 28,
-    lineHeight: 20,
+    lineHeight: 21,
+    marginBottom: Theme.spacing.xl,
   },
   label: {
+    color: Theme.colors.textSecondary,
     fontSize: 13,
-    fontWeight: '600',
-    color: '#94a7c6',
+    fontWeight: '500',
     marginBottom: 6,
   },
   input: {
-    backgroundColor: '#101a2e',
-    borderRadius: 12,
-    padding: 15,
-    fontSize: 15,
-    marginBottom: 20,
+    minHeight: 50,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderRadius: Theme.radius.md,
     borderWidth: 1,
-    borderColor: '#1c2d4c',
-    color: '#f0f4fc',
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 2,
+    borderColor: Theme.colors.border,
+    paddingHorizontal: Theme.spacing.md,
+    color: Theme.colors.textPrimary,
+    fontSize: 15,
+    marginBottom: Theme.spacing.lg,
   },
-  sendButton: {
-    backgroundColor: '#2b6cb0',
-    paddingVertical: 16,
-    borderRadius: 12,
+  signInLink: {
+    minHeight: 44,
     alignItems: 'center',
-    shadowColor: '#2b6cb0',
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 4,
+    justifyContent: 'center',
+    marginTop: Theme.spacing.md,
   },
-  sendButtonDisabled: {
-    opacity: 0.6,
-  },
-  sendButtonText: {
-    color: 'white',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  cancelButton: {
-    marginTop: 24,
-    alignItems: 'center',
-  },
-  cancelText: {
-    color: '#94a7c6',
+  signInText: {
+    color: Theme.colors.textSecondary,
     fontSize: 14,
   },
-  cancelTextBold: {
-    color: '#3b82f6',
-    fontWeight: '700',
+  signInAccent: {
+    color: Theme.colors.accent,
+    fontWeight: '600',
   },
-  // ── Success State ──
-  successBox: {
+  successCard: {
+    padding: 24,
     alignItems: 'center',
-    paddingTop: 24,
   },
-  successIcon: {
-    fontSize: 56,
-    marginBottom: 16,
+  successIconWell: {
+    width: 68,
+    height: 68,
+    borderRadius: Theme.radius.full,
+    backgroundColor: Theme.colors.successSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Theme.spacing.lg,
   },
   successTitle: {
-    fontSize: 26,
-    fontWeight: '800',
-    color: '#f0f4fc',
-    marginBottom: 12,
+    color: Theme.colors.textPrimary,
+    fontSize: 20,
+    fontWeight: '600',
+    marginBottom: Theme.spacing.sm,
   },
   successBody: {
+    color: Theme.colors.textSecondary,
     fontSize: 15,
-    color: '#94a7c6',
-    textAlign: 'center',
     lineHeight: 22,
-    marginBottom: 12,
+    textAlign: 'center',
+    marginBottom: Theme.spacing.sm,
   },
   emailHighlight: {
-    color: '#3b82f6',
-    fontWeight: '700',
+    color: Theme.colors.textPrimary,
+    fontWeight: '600',
   },
   successHint: {
+    color: Theme.colors.textMuted,
     fontSize: 13,
-    color: '#627694',
     textAlign: 'center',
-    marginBottom: 32,
-    lineHeight: 18,
+    marginBottom: Theme.spacing.xl,
   },
-  backToLoginButton: {
-    backgroundColor: '#2b6cb0',
-    paddingVertical: 16,
-    paddingHorizontal: 48,
-    borderRadius: 12,
-    alignItems: 'center',
-    shadowColor: '#2b6cb0',
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 4,
-  },
-  backToLoginText: {
-    color: 'white',
-    fontSize: 16,
-    fontWeight: '700',
+  pressedOpacity: {
+    opacity: 0.72,
   },
 });

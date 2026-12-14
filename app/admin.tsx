@@ -24,6 +24,7 @@ import { Theme } from '@/constants/theme';
 import { DEFAULT_CHURCH_ID } from '../constants/church';
 import { auth, db } from '../firebaseConfig';
 import { useIsAdmin } from '../hooks/useIsAdmin';
+import { backfillFamilyDirectoryIndex, syncSingleFamilyToIndex } from '../utils/familyIndex';
 import { sortNewestFirst } from '../utils/sort';
 
 export default function AdminScreen() {
@@ -51,6 +52,9 @@ export default function AdminScreen() {
       if (isAdmin) {
         fetchPendingUsers();
         fetchLocationRequests();
+        if (auth.currentUser) {
+          void backfillFamilyDirectoryIndex();
+        }
       }
     }, [isAdmin])
   );
@@ -152,44 +156,72 @@ export default function AdminScreen() {
         return;
       }
 
-      // Check if this family already exists
-      const familyQuery = query(
-        collection(db, 'families'),
-        where('familyName', '==', userData.familyName),
-        where('wardId', '==', userData.wardId),
-        where('unitId', '==', userData.unitId)
-      );
+      let familyId = '';
 
-      const familySnapshot = await getDocs(familyQuery);
-
-      let familyId: string;
-
-      if (!familySnapshot.empty) {
-        const existingFamily = familySnapshot.docs[0];
-        familyId = existingFamily.id;
-        console.log('✅ EXISTING FAMILY FOUND:', familyId);
-      } else {
-        const familyRef = await addDoc(
-          collection(db, 'families'),
-          {
-            familyName: userData.familyName,
-            wardId: userData.wardId,
-            wardName: userData.wardName || '',
-            unitId: userData.unitId,
-            unitName: userData.unitName || '',
-            houseName: userData.houseName || '',
-            phone1: userData.phone || '',
-            phone2: '',
-            email: userData.email || '',
-            photoUrl: '',
-            memberCount: 0,
-            churchId: userData.churchId || DEFAULT_CHURCH_ID,
-            createdAt: new Date().toISOString(),
+      if (userData.selectedFamilyId) {
+        try {
+          const selectedFamSnap = await getDoc(doc(db, 'families', userData.selectedFamilyId));
+          if (selectedFamSnap.exists()) {
+            familyId = selectedFamSnap.id;
+            console.log('✅ LINKED TO SELECTED FAMILY:', familyId);
           }
+        } catch (selErr) {
+          console.warn('Selected family lookup failed, falling back to name query:', selErr);
+        }
+      }
+
+      if (!familyId) {
+        // Check if this family already exists
+        const familyQuery = query(
+          collection(db, 'families'),
+          where('familyName', '==', userData.familyName),
+          where('wardId', '==', userData.wardId),
+          where('unitId', '==', userData.unitId)
         );
 
-        familyId = familyRef.id;
-        console.log('✅ NEW FAMILY CREATED:', familyId);
+        const familySnapshot = await getDocs(familyQuery);
+
+        if (!familySnapshot.empty) {
+          const existingFamily = familySnapshot.docs[0];
+          familyId = existingFamily.id;
+          console.log('✅ EXISTING FAMILY FOUND:', familyId);
+        } else {
+          const familyRef = await addDoc(
+            collection(db, 'families'),
+            {
+              familyName: userData.familyName,
+              wardId: userData.wardId,
+              wardName: userData.wardName || '',
+              unitId: userData.unitId,
+              unitName: userData.unitName || '',
+              houseName: userData.houseName || '',
+              phone1: userData.phone || '',
+              phone2: '',
+              email: userData.email || '',
+              photoUrl: '',
+              memberCount: 0,
+              churchId: userData.churchId || DEFAULT_CHURCH_ID,
+              createdAt: new Date().toISOString(),
+            }
+          );
+
+          familyId = familyRef.id;
+          console.log('✅ NEW FAMILY CREATED:', familyId);
+
+          try {
+            await syncSingleFamilyToIndex(familyId, {
+              familyName: userData.familyName,
+              houseName: userData.houseName || '',
+              wardId: userData.wardId,
+              wardName: userData.wardName || '',
+              unitId: userData.unitId,
+              unitName: userData.unitName || '',
+              churchId: userData.churchId || DEFAULT_CHURCH_ID,
+            });
+          } catch (idxErr) {
+            console.warn('familyDirectoryIndex sync skipped:', idxErr);
+          }
+        }
       }
 
       // Add user as family member
@@ -312,6 +344,16 @@ export default function AdminScreen() {
             unitName: requestData.requestedUnitName,
           }
         );
+        try {
+          await syncSingleFamilyToIndex(requestData.familyId, {
+            wardId: requestData.requestedWardId,
+            wardName: requestData.requestedWardName,
+            unitId: requestData.requestedUnitId,
+            unitName: requestData.requestedUnitName,
+          });
+        } catch (idxErr) {
+          console.warn('familyDirectoryIndex update skipped:', idxErr);
+        }
       }
 
       // 2. Update USER if valid ID

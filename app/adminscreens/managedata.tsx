@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { db } from '../../firebaseConfig';
+import { backfillFamilyDirectoryIndex } from '../../utils/familyIndex';
 import {
   buildUnitOrderMap,
   buildWardOrderMap,
@@ -52,6 +53,7 @@ export default function ManageDataScreen() {
       const familiesSnap = await getDocs(collection(db, 'families'));
       const familiesRaw = familiesSnap.docs.map(d => ({ id: d.id, ...d.data() }));
       setFamilies(sortFamiliesByLocationThenAlpha(familiesRaw, wardOrderMap, unitOrderMap));
+      void backfillFamilyDirectoryIndex();
     } catch (error: any) {
       console.error('Error loading directory data:', error?.code, error?.message, error);
       setLoadError(error?.message || 'Failed to load directory data.');
@@ -261,6 +263,11 @@ export default function ManageDataScreen() {
             onPress: async () => {
               try {
                 await deleteDoc(doc(db, 'families', familyId));
+                try {
+                  await deleteDoc(doc(db, 'familyDirectoryIndex', familyId));
+                } catch (idxErr) {
+                  console.warn('familyDirectoryIndex delete skipped:', idxErr);
+                }
                 setFamilies(prev => prev.filter(f => f.id !== familyId));
                 Alert.alert('Done', 'Family deleted successfully.');
               } catch (error) {

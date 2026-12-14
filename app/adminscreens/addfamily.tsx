@@ -1,6 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
-import { addDoc, collection, getDocs, query, where } from 'firebase/firestore';
+import { addDoc, collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -135,6 +135,20 @@ export default function AddFamilyScreen() {
 
         createdAt: new Date().toISOString(),
       });
+
+      try {
+        await setDoc(doc(db, 'familyDirectoryIndex', familyRef.id), {
+          familyName,
+          houseName,
+          wardId: selectedWardId,
+          wardName: selectedWardName,
+          unitId: selectedUnitId,
+          unitName: selectedUnitName,
+          churchId: DEFAULT_CHURCH_ID,
+        });
+      } catch (idxErr) {
+        console.warn('familyDirectoryIndex sync skipped:', idxErr);
+      }
 
       console.log('✅ FAMILY CREATED');
       console.log('Family ID:', familyRef.id);
