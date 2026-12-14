@@ -1,10 +1,38 @@
-import { useRouter } from 'expo-router';
-import { addDoc, collection, deleteDoc, doc, getDocs, orderBy, query, updateDoc, where } from 'firebase/firestore';
+import { Ionicons } from '@expo/vector-icons';
+import { Stack } from 'expo-router';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  orderBy,
+  query,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { auth, db } from '../../firebaseConfig';
+import { AppButton } from '../../components/ui/AppButton';
+import { GroupedCard } from '../../components/ui/GroupedCard';
+import { ScreenHeader } from '../../components/ui/ScreenHeader';
+import { SectionHeader } from '../../components/ui/SectionHeader';
+import { StateMessage } from '../../components/ui/StateMessage';
 import { DEFAULT_CHURCH_ID } from '../../constants/church';
+import { Theme } from '../../constants/theme';
+import { auth, db } from '../../firebaseConfig';
 import { sortByOrderThenName } from '../../utils/sort';
 
 interface HelpContact {
@@ -15,7 +43,6 @@ interface HelpContact {
 }
 
 export default function ManageContactsScreen() {
-  const router = useRouter();
   const insets = useSafeAreaInsets();
   const [contacts, setContacts] = useState<HelpContact[]>([]);
   const [loading, setLoading] = useState(true);
@@ -79,7 +106,6 @@ export default function ManageContactsScreen() {
     setSaving(true);
     try {
       if (editingId) {
-        // Update contact
         await updateDoc(doc(db, 'helpContacts', editingId), {
           designation,
           phone,
@@ -90,7 +116,6 @@ export default function ManageContactsScreen() {
         cancelEdit();
         Alert.alert('Success', 'Contact updated successfully');
       } else {
-        // Create new contact
         const order = contacts.length + 1;
         await addDoc(collection(db, 'helpContacts'), {
           designation,
@@ -106,7 +131,10 @@ export default function ManageContactsScreen() {
 
       fetchContacts();
     } catch {
-      Alert.alert('Error', editingId ? 'Failed to update contact' : 'Failed to add contact');
+      Alert.alert(
+        'Error',
+        editingId ? 'Failed to update contact' : 'Failed to add contact'
+      );
     } finally {
       setSaving(false);
     }
@@ -116,7 +144,8 @@ export default function ManageContactsScreen() {
     Alert.alert('Delete', `Delete ${name}?`, [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Delete', style: 'destructive',
+        text: 'Delete',
+        style: 'destructive',
         onPress: async () => {
           try {
             await deleteDoc(doc(db, 'helpContacts', id));
@@ -124,8 +153,8 @@ export default function ManageContactsScreen() {
           } catch {
             Alert.alert('Error', 'Failed to delete');
           }
-        }
-      }
+        },
+      },
     ]);
   }
 
@@ -145,178 +174,270 @@ export default function ManageContactsScreen() {
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-    >
-      <View style={styles.form}>
+    <View style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <ScreenHeader
+        title="Manage Help Contacts"
+        subtitle="Parish office & emergency numbers"
+        showBack
+      />
 
-        {/* Current Contacts */}
-        <Text style={styles.sectionTitle}>Current Contacts</Text>
-        {loading ? (
-          <ActivityIndicator color="#1a4c8b" />
-        ) : loadError ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>⚠️ {loadError}</Text>
-            <TouchableOpacity style={styles.retryBtn} onPress={fetchContacts}>
-              <Text style={styles.retryBtnText}>Retry</Text>
-            </TouchableOpacity>
-          </View>
-        ) : contacts.length === 0 ? (
-          <Text style={styles.emptyText}>No contacts added yet</Text>
-        ) : (
-          contacts.map((contact, index) => (
-            <View key={contact.id} style={styles.contactCard}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.contactName}>{contact.designation}</Text>
-                <Text style={styles.contactPhone}>📞 {contact.phone}</Text>
-              </View>
-              <View style={styles.actions}>
-                {index > 0 && (
-                  <TouchableOpacity style={styles.upBtn} onPress={() => moveUp(index)}>
-                    <Text style={styles.upBtnText}>↑</Text>
-                  </TouchableOpacity>
-                )}
-                <TouchableOpacity
-                  style={styles.editBtn}
-                  onPress={() => startEdit(contact)}
-                  activeOpacity={0.75}
-                >
-                  <Text style={styles.editBtnText}>Edit</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.deleteBtn}
-                  onPress={() => handleDelete(contact.id, contact.designation)}
-                  activeOpacity={0.75}
-                >
-                  <Text style={styles.deleteBtnText}>Delete</Text>
-                </TouchableOpacity>
-              </View>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, 20) + 28 },
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Current Contacts */}
+          <SectionHeader title="Current Contacts" count={contacts.length} />
+          {loading ? (
+            <View style={styles.loaderBox}>
+              <ActivityIndicator color={Theme.colors.accent} />
             </View>
-          ))
-        )}
+          ) : loadError ? (
+            <StateMessage
+              icon="alert-circle-outline"
+              tone="error"
+              title="Couldn't load help contacts"
+              message={loadError}
+              actionLabel="Retry"
+              onAction={fetchContacts}
+            />
+          ) : contacts.length === 0 ? (
+            <StateMessage
+              icon="call-outline"
+              tone="neutral"
+              title="No contacts added yet"
+              message="Add parish office and helpline numbers below."
+            />
+          ) : (
+            <GroupedCard style={styles.listCard}>
+              {contacts.map((contact, index) => {
+                const isLast = index === contacts.length - 1;
+                return (
+                  <View
+                    key={contact.id}
+                    style={[styles.contactRow, !isLast && styles.rowDivider]}
+                  >
+                    <View style={styles.contactTopRow}>
+                      <View style={styles.iconWell}>
+                        <Ionicons
+                          name="call-outline"
+                          size={18}
+                          color={Theme.colors.success}
+                        />
+                      </View>
+                      <View style={styles.contactInfo}>
+                        <Text style={styles.contactName}>{contact.designation}</Text>
+                        <Text style={styles.contactPhone}>{contact.phone}</Text>
+                      </View>
+                      {index > 0 && (
+                        <Pressable
+                          onPress={() => moveUp(index)}
+                          style={({ pressed }) => [
+                            styles.moveUpBtn,
+                            pressed && styles.pressedOpacity,
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Move ${contact.designation} up`}
+                        >
+                          <Ionicons
+                            name="arrow-up-outline"
+                            size={18}
+                            color={Theme.colors.accent}
+                          />
+                        </Pressable>
+                      )}
+                    </View>
 
-        {/* Add / Edit Contact */}
-        <View style={styles.formHeaderRow}>
-          <Text style={styles.sectionTitle}>
-            {editingId ? 'Edit Contact' : 'Add New Contact'}
-          </Text>
-          {editingId && (
-            <TouchableOpacity onPress={cancelEdit} style={styles.cancelLinkBtn}>
-              <Text style={styles.cancelLinkText}>✕ Cancel</Text>
-            </TouchableOpacity>
+                    <View style={styles.actionRow}>
+                      <AppButton
+                        label="Edit"
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => startEdit(contact)}
+                        style={styles.actionBtnFlex}
+                      />
+                      <AppButton
+                        label="Delete"
+                        variant="danger"
+                        size="sm"
+                        onPress={() => handleDelete(contact.id, contact.designation)}
+                        style={styles.actionBtnFlex}
+                      />
+                    </View>
+                  </View>
+                );
+              })}
+            </GroupedCard>
           )}
-        </View>
 
-        <Text style={styles.label}>Designation *</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="e.g. Parish Office / Vicar"
-          placeholderTextColor="#627694"
-          value={designation}
-          onChangeText={setDesignation}
-        />
+          {/* Add / Edit Contact Form */}
+          <SectionHeader
+            title={editingId ? 'Edit Contact' : 'Add New Contact'}
+            rightLabel={editingId ? 'Cancel Edit' : undefined}
+            onRightPress={editingId ? cancelEdit : undefined}
+            style={styles.sectionGap}
+          />
+          <GroupedCard style={styles.card}>
+            <Text style={styles.label}>Designation *</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. Parish Office / Vicar"
+              placeholderTextColor={Theme.colors.textMuted}
+              value={designation}
+              onChangeText={setDesignation}
+            />
 
-        <Text style={styles.label}>Phone Number *</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="e.g. 9876543210"
-          placeholderTextColor="#627694"
-          value={phone}
-          onChangeText={setPhone}
-          keyboardType="phone-pad"
-        />
+            <Text style={styles.label}>Phone Number *</Text>
+            <TextInput
+              style={[styles.input, styles.tabularInput]}
+              placeholder="e.g. 9876543210"
+              placeholderTextColor={Theme.colors.textMuted}
+              value={phone}
+              onChangeText={setPhone}
+              keyboardType="phone-pad"
+            />
 
-        <View style={styles.formButtonRow}>
-          <TouchableOpacity
-            style={[styles.saveButton, editingId && { flex: 1 }]}
-            onPress={handleAdd}
-            disabled={saving}
-            activeOpacity={0.8}
-          >
-            {saving ? (
-              <ActivityIndicator color="white" />
-            ) : (
-              <Text style={styles.saveText}>
-                {editingId ? 'Update Contact' : 'Add Contact'}
-              </Text>
-            )}
-          </TouchableOpacity>
-
-          {editingId && (
-            <TouchableOpacity
-              style={styles.cancelButton}
-              onPress={cancelEdit}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.cancelButtonText}>Cancel</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-
-      </View>
-    </ScrollView>
+            <View style={styles.formButtons}>
+              {editingId && (
+                <AppButton
+                  label="Cancel"
+                  variant="secondary"
+                  onPress={cancelEdit}
+                  style={styles.formBtnFlex}
+                />
+              )}
+              <AppButton
+                label={editingId ? 'Update Contact' : 'Add Contact'}
+                icon={editingId ? 'checkmark-outline' : 'add-outline'}
+                onPress={handleAdd}
+                loading={saving}
+                disabled={saving}
+                style={editingId ? styles.formBtnFlex : undefined}
+                fullWidth={!editingId}
+              />
+            </View>
+          </GroupedCard>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#090e1a' },
-  form: { padding: 20 },
-  sectionTitle: { fontSize: 16, fontWeight: 'bold', color: '#f0f4fc', marginBottom: 12, marginTop: 10 },
-  emptyText: { color: '#627694', fontSize: 14, marginBottom: 15 },
-  contactCard: {
-    backgroundColor: '#101a2e',
-    borderRadius: 14,
-    padding: 16,
-    marginBottom: 10,
+  root: {
+    flex: 1,
+    backgroundColor: Theme.colors.bg,
+  },
+  flex: {
+    flex: 1,
+  },
+  content: {
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.md,
+  },
+  sectionGap: {
+    marginTop: Theme.spacing.xl,
+  },
+  loaderBox: {
+    paddingVertical: Theme.spacing.xl,
+    alignItems: 'center',
+  },
+  listCard: {
+    marginBottom: Theme.spacing.sm,
+  },
+  contactRow: {
+    padding: Theme.spacing.lg,
+    gap: Theme.spacing.md,
+  },
+  rowDivider: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Theme.colors.border,
+  },
+  contactTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#1c2d4c',
+    gap: Theme.spacing.md,
   },
-  contactName: { fontSize: 15, fontWeight: 'bold', color: '#f0f4fc' },
-  contactPhone: { fontSize: 13, color: '#94a7c6', marginTop: 3 },
-  actions: { gap: 6 },
-  upBtn: { backgroundColor: '#1e3352', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6, alignItems: 'center' },
-  upBtnText: { color: '#93c5fd', fontWeight: 'bold', fontSize: 16 },
-  editBtn: { backgroundColor: 'rgba(59, 130, 246, 0.2)', borderWidth: 1, borderColor: '#3b82f6', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, alignItems: 'center' },
-  editBtnText: { color: '#60a5fa', fontSize: 12, fontWeight: 'bold' },
-  deleteBtn: { backgroundColor: 'rgba(239, 68, 68, 0.2)', borderWidth: 1, borderColor: '#ef4444', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, alignItems: 'center' },
-  deleteBtnText: { color: '#ef4444', fontSize: 12, fontWeight: 'bold' },
-  formHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, marginTop: 10 },
-  cancelLinkBtn: { paddingVertical: 4, paddingHorizontal: 8 },
-  cancelLinkText: { color: '#94a7c6', fontSize: 13, fontWeight: '600' },
-  formButtonRow: { flexDirection: 'row', gap: 10, marginTop: 8, marginBottom: 30 },
-  cancelButton: { backgroundColor: '#1e293b', padding: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#334155', minWidth: 100 },
-  cancelButtonText: { color: '#94a7c6', fontSize: 16, fontWeight: 'bold' },
-  label: { fontSize: 13, fontWeight: '600', color: '#94a7c6', marginBottom: 6 },
-  input: {
-    backgroundColor: '#101a2e',
-    borderRadius: 12,
-    padding: 14,
-    fontSize: 15,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: '#1c2d4c',
-    color: '#f0f4fc',
-  },
-  saveButton: {
-    backgroundColor: '#2b6cb0',
-    padding: 16,
-    borderRadius: 12,
+  iconWell: {
+    width: 40,
+    height: 40,
+    borderRadius: Theme.radius.md,
+    backgroundColor: Theme.colors.successSoft,
     alignItems: 'center',
-    marginTop: 8,
-    marginBottom: 30,
-    shadowColor: '#2b6cb0',
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 4,
+    justifyContent: 'center',
   },
-  saveText: { color: 'white', fontSize: 16, fontWeight: 'bold' },
-  errorBox: { backgroundColor: 'rgba(239, 68, 68, 0.15)', borderWidth: 1, borderColor: '#ef4444', borderRadius: 12, padding: 14, marginBottom: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  errorText: { color: '#fca5a5', fontSize: 13, flex: 1 },
-  retryBtn: { backgroundColor: '#ef4444', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
-  retryBtnText: { color: 'white', fontSize: 12, fontWeight: '700' },
+  contactInfo: {
+    flex: 1,
+  },
+  contactName: {
+    color: Theme.colors.textPrimary,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  contactPhone: {
+    color: Theme.colors.textSecondary,
+    fontSize: 14,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
+  moveUpBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: Theme.radius.md,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: Theme.spacing.md,
+  },
+  actionBtnFlex: {
+    flex: 1,
+  },
+  card: {
+    padding: Theme.spacing.lg,
+  },
+  label: {
+    color: Theme.colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '500',
+    marginBottom: 6,
+  },
+  input: {
+    minHeight: 48,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderRadius: Theme.radius.md,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    paddingHorizontal: Theme.spacing.md,
+    color: Theme.colors.textPrimary,
+    fontSize: 15,
+    marginBottom: Theme.spacing.md,
+  },
+  tabularInput: {
+    fontVariant: ['tabular-nums'],
+  },
+  formButtons: {
+    flexDirection: 'row',
+    gap: Theme.spacing.md,
+    marginTop: Theme.spacing.xs,
+  },
+  formBtnFlex: {
+    flex: 1,
+  },
+  pressedOpacity: {
+    opacity: 0.72,
+  },
 });

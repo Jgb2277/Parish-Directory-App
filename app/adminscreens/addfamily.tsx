@@ -1,12 +1,31 @@
+import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
-import { addDoc, collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import { Stack, useRouter } from 'expo-router';
+import { addDoc, collection, getDocs, query, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import {
+  Alert,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { uploadImageToCloudinary } from '../../cloudinaryConfig';
+import { AppButton } from '../../components/ui/AppButton';
+import { GroupedCard } from '../../components/ui/GroupedCard';
+import { ScreenHeader } from '../../components/ui/ScreenHeader';
+import { SectionHeader } from '../../components/ui/SectionHeader';
+import { StateMessage } from '../../components/ui/StateMessage';
 import { DEFAULT_CHURCH_ID } from '../../constants/church';
+import { Theme } from '../../constants/theme';
 import { db } from '../../firebaseConfig';
+import { syncSingleFamilyToIndex } from '../../utils/familyIndex';
 import { sortUnits, sortWards } from '../../utils/sort';
 
 export default function AddFamilyScreen() {
@@ -30,7 +49,9 @@ export default function AddFamilyScreen() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  useEffect(() => { fetchWards(); }, []);
+  useEffect(() => {
+    fetchWards();
+  }, []);
 
   useEffect(() => {
     if (selectedWardId) {
@@ -44,7 +65,7 @@ export default function AddFamilyScreen() {
     setLoadError(null);
     try {
       const snapshot = await getDocs(collection(db, 'wards'));
-      const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const data = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
       setWards(sortWards(data));
     } catch (error: any) {
       console.error('Error loading wards:', error?.code, error?.message, error);
@@ -57,7 +78,7 @@ export default function AddFamilyScreen() {
     try {
       const q = query(collection(db, 'units'), where('wardId', '==', wardId));
       const snapshot = await getDocs(q);
-      const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const data = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
       setUnits(sortUnits(data));
     } catch (error: any) {
       console.error('Error loading units:', error?.code, error?.message, error);
@@ -87,7 +108,10 @@ export default function AddFamilyScreen() {
 
   async function handleAddFamily() {
     if (!familyName || !houseName || !phone1 || !selectedWardId || !selectedUnitId) {
-      Alert.alert('Error', 'Please fill all required fields and select ward and unit');
+      Alert.alert(
+        'Error',
+        'Please fill all required fields and select ward and unit'
+      );
       return;
     }
 
@@ -137,7 +161,7 @@ export default function AddFamilyScreen() {
       });
 
       try {
-        await setDoc(doc(db, 'familyDirectoryIndex', familyRef.id), {
+        await syncSingleFamilyToIndex(familyRef.id, {
           familyName,
           houseName,
           wardId: selectedWardId,
@@ -150,14 +174,10 @@ export default function AddFamilyScreen() {
         console.warn('familyDirectoryIndex sync skipped:', idxErr);
       }
 
-      console.log('✅ FAMILY CREATED');
-      console.log('Family ID:', familyRef.id);
-      console.log('Family Name:', familyName);
-      console.log('Ward ID:', selectedWardId);
-      console.log('Unit ID:', selectedUnitId);
+      console.log('FAMILY CREATED:', familyRef.id);
 
       Alert.alert('Success', 'Family added successfully', [
-        { text: 'OK', onPress: () => router.back() }
+        { text: 'OK', onPress: () => router.back() },
       ]);
     } catch (error) {
       Alert.alert('Error', 'Failed to add family');
@@ -168,129 +188,334 @@ export default function AddFamilyScreen() {
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-    >
-      <View style={styles.form}>
+    <View style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <ScreenHeader
+        title="Add New Family"
+        subtitle="Register a parish family"
+        showBack
+      />
 
-        {/* Photo Section */}
-        <Text style={styles.sectionTitle}>Family Photo</Text>
-        <TouchableOpacity style={styles.photoPicker} onPress={pickPhoto}>
-          {photoUri ? (
-            <Image source={{ uri: photoUri }} style={styles.photoPreview} />
-          ) : (
-            <View style={styles.photoPlaceholder}>
-              <Text style={styles.photoPlaceholderText}>📷</Text>
-              <Text style={styles.photoPlaceholderLabel}>Tap to add photo</Text>
-            </View>
-          )}
-        </TouchableOpacity>
-
-        <Text style={styles.sectionTitle}>Family Information</Text>
-
-        <Text style={styles.label}>Family Name *</Text>
-        <TextInput style={styles.input} placeholder="e.g. Mathew Family" value={familyName} onChangeText={setFamilyName} />
-
-        <Text style={styles.label}>House Name *</Text>
-        <TextInput style={styles.input} placeholder="e.g. Pulickal House" value={houseName} onChangeText={setHouseName} />
-
-        <Text style={styles.label}>Phone 1 *</Text>
-        <TextInput style={styles.input} placeholder="+91 98765 43210" value={phone1} onChangeText={setPhone1} keyboardType="phone-pad" />
-
-        <Text style={styles.label}>Phone 2</Text>
-        <TextInput style={styles.input} placeholder="Optional" value={phone2} onChangeText={setPhone2} keyboardType="phone-pad" />
-
-        <Text style={styles.label}>Email</Text>
-        <TextInput style={styles.input} placeholder="Optional" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
-
-        <Text style={styles.sectionTitle}>Select Ward *</Text>
-        {loadError && (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>⚠️ {loadError}</Text>
-            <TouchableOpacity
-              style={styles.retryBtn}
-              onPress={() => {
-                fetchWards();
-                if (selectedWardId) fetchUnits(selectedWardId);
-              }}
-            >
-              <Text style={styles.retryBtnText}>Retry</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-        {wards.map((ward) => (
-          <TouchableOpacity
-            key={ward.id}
-            style={[styles.option, selectedWardId === ward.id && styles.optionSelected]}
-            onPress={() => { setSelectedWardId(ward.id); setSelectedWardName(ward.name); }}
-          >
-            <Text style={[styles.optionText, selectedWardId === ward.id && styles.optionTextSelected]}>
-              {ward.name}
-            </Text>
-          </TouchableOpacity>
-        ))}
-
-        {selectedWardId ? (
-          <>
-            <Text style={styles.sectionTitle}>Select Unit *</Text>
-            {units.length === 0 ? (
-              <Text style={styles.noUnits}>No units found for this ward</Text>
-            ) : (
-              units.map((unit) => (
-                <TouchableOpacity
-                  key={unit.id}
-                  style={[styles.option, selectedUnitId === unit.id && styles.optionSelected]}
-                  onPress={() => { setSelectedUnitId(unit.id); setSelectedUnitName(unit.name); }}
-                >
-                  <Text style={[styles.optionText, selectedUnitId === unit.id && styles.optionTextSelected]}>
-                    {unit.name}
-                  </Text>
-                </TouchableOpacity>
-              ))
-            )}
-          </>
-        ) : null}
-
-        <TouchableOpacity
-          style={styles.saveButton}
-          onPress={handleAddFamily}
-          disabled={loading || uploadingPhoto}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, 20) + 28 },
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          {loading || uploadingPhoto ? (
-            <ActivityIndicator color="white" />
-          ) : (
-            <Text style={styles.saveText}>Save Family</Text>
-          )}
-        </TouchableOpacity>
+          {/* Family Photo & Details */}
+          <SectionHeader title="Family Details" />
+          <GroupedCard style={styles.card}>
+            <View style={styles.photoPickerWrap}>
+              <Pressable
+                onPress={pickPhoto}
+                style={({ pressed }) => [
+                  styles.photoPicker,
+                  pressed && styles.pressedOpacity,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Pick family photo"
+              >
+                {photoUri ? (
+                  <Image source={{ uri: photoUri }} style={styles.photoPreview} />
+                ) : (
+                  <View style={styles.photoPlaceholder}>
+                    <Ionicons
+                      name="camera-outline"
+                      size={26}
+                      color={Theme.colors.accent}
+                    />
+                    <Text style={styles.photoLabel}>Add Photo</Text>
+                  </View>
+                )}
+              </Pressable>
+            </View>
 
-      </View>
-    </ScrollView>
+            <Text style={styles.label}>Family Name *</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. Mathew Family"
+              placeholderTextColor={Theme.colors.textMuted}
+              value={familyName}
+              onChangeText={setFamilyName}
+            />
+
+            <Text style={styles.label}>House Name *</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. Pulickal House"
+              placeholderTextColor={Theme.colors.textMuted}
+              value={houseName}
+              onChangeText={setHouseName}
+            />
+
+            <Text style={styles.label}>Phone 1 *</Text>
+            <TextInput
+              style={[styles.input, styles.tabularInput]}
+              placeholder="+91 98765 43210"
+              placeholderTextColor={Theme.colors.textMuted}
+              value={phone1}
+              onChangeText={setPhone1}
+              keyboardType="phone-pad"
+            />
+
+            <Text style={styles.label}>Phone 2</Text>
+            <TextInput
+              style={[styles.input, styles.tabularInput]}
+              placeholder="Optional"
+              placeholderTextColor={Theme.colors.textMuted}
+              value={phone2}
+              onChangeText={setPhone2}
+              keyboardType="phone-pad"
+            />
+
+            <Text style={styles.label}>Email</Text>
+            <TextInput
+              style={[styles.input, styles.inputLast]}
+              placeholder="Optional"
+              placeholderTextColor={Theme.colors.textMuted}
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+            />
+          </GroupedCard>
+
+          {/* Parish Location */}
+          <SectionHeader title="Parish Location" style={styles.sectionGap} />
+          <GroupedCard style={styles.card}>
+            {loadError ? (
+              <StateMessage
+                icon="alert-circle-outline"
+                tone="error"
+                title="Couldn't load location options"
+                message={loadError}
+                actionLabel="Retry"
+                onAction={() => {
+                  fetchWards();
+                  if (selectedWardId) fetchUnits(selectedWardId);
+                }}
+              />
+            ) : (
+              <>
+                <Text style={styles.label}>Select Ward *</Text>
+                <View style={styles.chipGrid}>
+                  {wards.map((ward) => {
+                    const selected = selectedWardId === ward.id;
+                    return (
+                      <Pressable
+                        key={ward.id}
+                        onPress={() => {
+                          setSelectedWardId(ward.id);
+                          setSelectedWardName(ward.name);
+                        }}
+                        style={({ pressed }) => [
+                          styles.chip,
+                          selected && styles.chipSelected,
+                          pressed && styles.pressedOpacity,
+                        ]}
+                      >
+                        {selected && (
+                          <Ionicons
+                            name="checkmark-circle"
+                            size={15}
+                            color={Theme.colors.accent}
+                          />
+                        )}
+                        <Text
+                          style={[
+                            styles.chipText,
+                            selected && styles.chipTextSelected,
+                          ]}
+                        >
+                          {ward.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {selectedWardId ? (
+                  <View style={styles.unitGroup}>
+                    <Text style={styles.label}>Select Unit *</Text>
+                    {units.length === 0 ? (
+                      <Text style={styles.emptyHint}>
+                        No units found for this ward
+                      </Text>
+                    ) : (
+                      <View style={styles.chipGrid}>
+                        {units.map((unit) => {
+                          const selected = selectedUnitId === unit.id;
+                          return (
+                            <Pressable
+                              key={unit.id}
+                              onPress={() => {
+                                setSelectedUnitId(unit.id);
+                                setSelectedUnitName(unit.name);
+                              }}
+                              style={({ pressed }) => [
+                                styles.chip,
+                                selected && styles.chipSelected,
+                                pressed && styles.pressedOpacity,
+                              ]}
+                            >
+                              {selected && (
+                                <Ionicons
+                                  name="checkmark-circle"
+                                  size={15}
+                                  color={Theme.colors.accent}
+                                />
+                              )}
+                              <Text
+                                style={[
+                                  styles.chipText,
+                                  selected && styles.chipTextSelected,
+                                ]}
+                              >
+                                {unit.name}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+                ) : null}
+              </>
+            )}
+          </GroupedCard>
+
+          <View style={styles.submitWrap}>
+            <AppButton
+              label="Add Family"
+              icon="checkmark-outline"
+              onPress={handleAddFamily}
+              loading={loading || uploadingPhoto}
+              disabled={loading || uploadingPhoto}
+              fullWidth
+            />
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#090e1a' },
-  form: { padding: 20 },
-  sectionTitle: { fontSize: 16, fontWeight: 'bold', color: '#f0f4fc', marginBottom: 10, marginTop: 15 },
-  label: { fontSize: 13, fontWeight: '600', color: '#94a7c6', marginBottom: 5 },
-  input: { backgroundColor: '#101a2e', borderRadius: 12, padding: 14, fontSize: 15, marginBottom: 15, borderWidth: 1, borderColor: '#1c2d4c', color: '#f0f4fc' },
-  option: { backgroundColor: '#101a2e', padding: 14, borderRadius: 12, marginBottom: 8, borderWidth: 1.5, borderColor: '#1c2d4c' },
-  optionSelected: { borderColor: '#3b82f6', backgroundColor: 'rgba(59, 130, 246, 0.15)' },
-  optionText: { fontSize: 15, color: '#94a7c6' },
-  optionTextSelected: { color: '#ffffff', fontWeight: 'bold' },
-  noUnits: { color: '#627694', fontSize: 14, marginBottom: 10 },
-  saveButton: { backgroundColor: '#2b6cb0', padding: 16, borderRadius: 12, alignItems: 'center', marginTop: 15, marginBottom: 30, shadowColor: '#2b6cb0', shadowOpacity: 0.35, shadowRadius: 8, elevation: 4 },
-  saveText: { color: 'white', fontSize: 16, fontWeight: 'bold' },
-  photoPicker: { alignSelf: 'center', marginBottom: 20 },
-  photoPreview: { width: 120, height: 120, borderRadius: 60, borderWidth: 3, borderColor: '#2b6cb0' },
-  photoPlaceholder: { width: 120, height: 120, borderRadius: 60, backgroundColor: '#101a2e', justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: '#2b6cb0', borderStyle: 'dashed' },
-  photoPlaceholderText: { fontSize: 40 },
-  photoPlaceholderLabel: { fontSize: 11, color: '#94a7c6', marginTop: 4 },
-  errorBox: { backgroundColor: 'rgba(239, 68, 68, 0.15)', borderWidth: 1, borderColor: '#ef4444', borderRadius: 12, padding: 14, marginBottom: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  errorText: { color: '#fca5a5', fontSize: 13, flex: 1 },
-  retryBtn: { backgroundColor: '#ef4444', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
-  retryBtnText: { color: 'white', fontSize: 12, fontWeight: '700' },
+  root: {
+    flex: 1,
+    backgroundColor: Theme.colors.bg,
+  },
+  flex: {
+    flex: 1,
+  },
+  content: {
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.md,
+  },
+  sectionGap: {
+    marginTop: Theme.spacing.lg,
+  },
+  card: {
+    padding: Theme.spacing.lg,
+  },
+  photoPickerWrap: {
+    alignItems: 'center',
+    marginBottom: Theme.spacing.lg,
+  },
+  photoPicker: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    overflow: 'hidden',
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Theme.colors.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoPreview: {
+    width: 96,
+    height: 96,
+  },
+  photoPlaceholder: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  photoLabel: {
+    color: Theme.colors.textSecondary,
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  label: {
+    color: Theme.colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '500',
+    marginBottom: 6,
+  },
+  input: {
+    minHeight: 48,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderRadius: Theme.radius.md,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    paddingHorizontal: Theme.spacing.md,
+    color: Theme.colors.textPrimary,
+    fontSize: 15,
+    marginBottom: Theme.spacing.md,
+  },
+  inputLast: {
+    marginBottom: 0,
+  },
+  tabularInput: {
+    fontVariant: ['tabular-nums'],
+  },
+  chipGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Theme.spacing.sm,
+  },
+  chip: {
+    minHeight: 44,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radius.md,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  chipSelected: {
+    backgroundColor: Theme.colors.accentSoft,
+    borderColor: Theme.colors.accent,
+  },
+  chipText: {
+    color: Theme.colors.textSecondary,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  chipTextSelected: {
+    color: Theme.colors.accent,
+    fontWeight: '600',
+  },
+  unitGroup: {
+    marginTop: Theme.spacing.lg,
+  },
+  emptyHint: {
+    color: Theme.colors.textMuted,
+    fontSize: 14,
+  },
+  submitWrap: {
+    marginTop: Theme.spacing.xl,
+  },
+  pressedOpacity: {
+    opacity: 0.72,
+  },
 });

@@ -1,20 +1,35 @@
-import { useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import {
   collection,
   deleteDoc,
   doc,
   getDocs,
   query,
-  where
+  where,
 } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppButton } from '../../components/ui/AppButton';
+import { GroupedCard, ListRow } from '../../components/ui/GroupedCard';
+import { ScreenHeader } from '../../components/ui/ScreenHeader';
+import { SectionHeader } from '../../components/ui/SectionHeader';
+import { StateMessage } from '../../components/ui/StateMessage';
+import { Theme } from '../../constants/theme';
 import { db } from '../../firebaseConfig';
 import { backfillFamilyDirectoryIndex } from '../../utils/familyIndex';
 import {
   buildUnitOrderMap,
   buildWardOrderMap,
+  extractOrderNumber,
   sortFamiliesByLocationThenAlpha,
   sortUnits,
   sortWards,
@@ -28,7 +43,7 @@ export default function ManageDataScreen() {
   const [families, setFamilies] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState('wards');
+  const [activeTab, setActiveTab] = useState<'wards' | 'units' | 'families'>('wards');
 
   useEffect(() => {
     fetchAll();
@@ -64,44 +79,17 @@ export default function ManageDataScreen() {
 
   async function deleteWard(wardId: string, wardName: string) {
     try {
-      // Check whether any units belong to this ward
-      const unitQuery = query(
-        collection(db, 'units'),
-        where('wardId', '==', wardId)
-      );
-
+      const unitQuery = query(collection(db, 'units'), where('wardId', '==', wardId));
       const unitSnapshot = await getDocs(unitQuery);
 
-      // Check whether any families belong to this ward
-      const familyQuery = query(
-        collection(db, 'families'),
-        where('wardId', '==', wardId)
-      );
-
+      const familyQuery = query(collection(db, 'families'), where('wardId', '==', wardId));
       const familySnapshot = await getDocs(familyQuery);
-
-      console.log('========== WARD DELETE CHECK ==========');
-      console.log('Ward ID:', wardId);
-      console.log('Ward Name:', wardName);
-      console.log('Units found:', unitSnapshot.size);
-      console.log('Families found:', familySnapshot.size);
-
-      unitSnapshot.forEach(doc => {
-        console.log('UNIT:', doc.id, doc.data());
-      });
-
-      familySnapshot.forEach(doc => {
-        console.log('FAMILY:', doc.id, doc.data());
-      });
 
       if (!unitSnapshot.empty || !familySnapshot.empty) {
         Alert.alert(
           'Cannot Delete Ward',
-          `${wardName} is currently being used by ${unitSnapshot.size
-          } unit(s) and ${familySnapshot.size
-          } family/families.\n\nRemove or move them first.`
+          `${wardName} is currently being used by ${unitSnapshot.size} unit(s) and ${familySnapshot.size} family/families.\n\nRemove or move them first.`
         );
-
         return;
       }
 
@@ -109,133 +97,69 @@ export default function ManageDataScreen() {
         'Delete Ward',
         `Are you sure you want to delete ${wardName}?`,
         [
-          {
-            text: 'Cancel',
-            style: 'cancel',
-          },
+          { text: 'Cancel', style: 'cancel' },
           {
             text: 'Delete',
             style: 'destructive',
             onPress: async () => {
               try {
-                await deleteDoc(
-                  doc(db, 'wards', wardId)
-                );
-
-                setWards(prev =>
-                  prev.filter(w => w.id !== wardId)
-                );
-
-                Alert.alert(
-                  'Done',
-                  `${wardName} deleted successfully.`
-                );
-
+                await deleteDoc(doc(db, 'wards', wardId));
+                setWards(prev => prev.filter(w => w.id !== wardId));
+                Alert.alert('Done', `${wardName} deleted successfully.`);
               } catch (error) {
-                console.log(
-                  '❌ DELETE WARD ERROR:',
-                  error
-                );
-
-                Alert.alert(
-                  'Error',
-                  'Failed to delete ward.'
-                );
+                console.log('DELETE WARD ERROR:', error);
+                Alert.alert('Error', 'Failed to delete ward.');
               }
             },
           },
         ]
       );
-
     } catch (error) {
-      console.log(
-        '❌ CHECK WARD ERROR:',
-        error
-      );
-
-      Alert.alert(
-        'Error',
-        'Failed to check whether this ward is being used.'
-      );
+      console.log('CHECK WARD ERROR:', error);
+      Alert.alert('Error', 'Failed to check whether this ward is being used.');
     }
   }
 
   async function deleteUnit(unitId: string, unitName: string) {
     try {
-      // Check whether any families belong to this unit
-      const familyQuery = query(
-        collection(db, 'families'),
-        where('unitId', '==', unitId)
-      );
-
+      const familyQuery = query(collection(db, 'families'), where('unitId', '==', unitId));
       const familySnapshot = await getDocs(familyQuery);
 
-      // Prevent deletion if families are using this unit
       if (!familySnapshot.empty) {
         Alert.alert(
           'Cannot Delete Unit',
-          `${unitName} is currently being used by ${familySnapshot.size
-          } family/families.\n\nRemove or move them first.`
+          `${unitName} is currently being used by ${familySnapshot.size} family/families.\n\nRemove or move them first.`
         );
-
         return;
       }
 
-      // Unit is unused, so allow deletion
       Alert.alert(
         'Delete Unit',
         `Are you sure you want to delete ${unitName}?`,
         [
-          {
-            text: 'Cancel',
-            style: 'cancel',
-          },
+          { text: 'Cancel', style: 'cancel' },
           {
             text: 'Delete',
             style: 'destructive',
             onPress: async () => {
               try {
-                await deleteDoc(
-                  doc(db, 'units', unitId)
-                );
-
-                setUnits(prev =>
-                  prev.filter(u => u.id !== unitId)
-                );
-
-                Alert.alert(
-                  'Done',
-                  `${unitName} deleted successfully.`
-                );
-
+                await deleteDoc(doc(db, 'units', unitId));
+                setUnits(prev => prev.filter(u => u.id !== unitId));
+                Alert.alert('Done', `${unitName} deleted successfully.`);
               } catch (error) {
-                console.log(
-                  '❌ DELETE UNIT ERROR:',
-                  error
-                );
-
-                Alert.alert(
-                  'Error',
-                  'Failed to delete unit.'
-                );
+                console.log('DELETE UNIT ERROR:', error);
+                Alert.alert('Error', 'Failed to delete unit.');
               }
             },
           },
         ]
       );
-
     } catch (error) {
-      console.log(
-        '❌ CHECK UNIT ERROR:',
-        error
-      );
-
-      Alert.alert(
-        'Error',
-        'Failed to check whether this unit is being used.'
-      );
+      console.log('CHECK UNIT ERROR:', error);
+      Alert.alert('Error', 'Failed to check whether this unit is being used.');
     }
   }
+
   async function deleteFamily(familyId: string, familyName: string) {
     try {
       const memberQuery = query(
@@ -270,11 +194,11 @@ export default function ManageDataScreen() {
                 }
                 setFamilies(prev => prev.filter(f => f.id !== familyId));
                 Alert.alert('Done', 'Family deleted successfully.');
-              } catch (error) {
+              } catch {
                 Alert.alert('Error', 'Failed to delete family');
               }
-            }
-          }
+            },
+          },
         ]
       );
     } catch (error) {
@@ -284,117 +208,209 @@ export default function ManageDataScreen() {
   }
 
   return (
-    <View style={styles.container}>
+    <View style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <ScreenHeader
+        title="Manage Directory Data"
+        subtitle="Wards, units & families"
+        showBack
+      />
 
-      {/* Tabs */}
-      <View style={styles.tabs}>
-        <TouchableOpacity
-          style={[styles.tab, activeTab === 'wards' && styles.activeTab]}
-          onPress={() => setActiveTab('wards')}
-        >
-          <Text style={[styles.tabText, activeTab === 'wards' && styles.activeTabText]}>
-            Wards
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tab, activeTab === 'units' && styles.activeTab]}
-          onPress={() => setActiveTab('units')}
-        >
-          <Text style={[styles.tabText, activeTab === 'units' && styles.activeTabText]}>
-            Units
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tab, activeTab === 'families' && styles.activeTab]}
-          onPress={() => setActiveTab('families')}
-        >
-          <Text style={[styles.tabText, activeTab === 'families' && styles.activeTabText]}>
-            Families
-          </Text>
-        </TouchableOpacity>
+      {/* Segmented Tabs */}
+      <View style={styles.tabsWrap}>
+        <View style={styles.tabsBar}>
+          {(['wards', 'units', 'families'] as const).map((tab) => {
+            const active = activeTab === tab;
+            const label =
+              tab === 'wards'
+                ? `Wards (${wards.length})`
+                : tab === 'units'
+                ? `Units (${units.length})`
+                : `Families (${families.length})`;
+
+            return (
+              <Pressable
+                key={tab}
+                onPress={() => setActiveTab(tab)}
+                style={({ pressed }) => [
+                  styles.tabPill,
+                  active && styles.tabPillActive,
+                  pressed && styles.pressedOpacity,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.tabLabel,
+                    active && styles.tabLabelActive,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
       {loading ? (
-        <ActivityIndicator size="large" color="#1a4c8b" style={{ marginTop: 40 }} />
-      ) : loadError ? (
-        <View style={styles.errorBox}>
-          <Text style={styles.errorText}>⚠️ {loadError}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={fetchAll}>
-            <Text style={styles.retryBtnText}>Retry</Text>
-          </TouchableOpacity>
+        <View style={styles.centerLoader}>
+          <ActivityIndicator size="large" color={Theme.colors.accent} />
         </View>
       ) : (
         <ScrollView
-          style={styles.list}
-          contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, 20) + 28 },
+          ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          {loadError ? (
+            <StateMessage
+              icon="alert-circle-outline"
+              tone="error"
+              title="Couldn't load directory data"
+              message={loadError}
+              actionLabel="Retry"
+              onAction={fetchAll}
+            />
+          ) : activeTab === 'wards' ? (
+            wards.length === 0 ? (
+              <StateMessage
+                icon="map-outline"
+                tone="neutral"
+                title="No wards added"
+                message="Wards created in the parish directory will appear here."
+              />
+            ) : (
+              <>
+                <SectionHeader title="Parish Wards" count={wards.length} />
+                <GroupedCard>
+                  {wards.map((ward, idx) => {
+                    const orderNum = extractOrderNumber(ward.order, ward.name);
+                    return (
+                      <ListRow
+                        key={ward.id}
+                        title={ward.name}
+                        leading={
+                          <View style={styles.numberBadge}>
+                            <Text style={styles.numberBadgeText}>
+                              {Number.isFinite(orderNum) ? orderNum : 'W'}
+                            </Text>
+                          </View>
+                        }
+                        trailing={
+                          <AppButton
+                            label="Delete"
+                            variant="danger"
+                            size="sm"
+                            onPress={() => deleteWard(ward.id, ward.name)}
+                          />
+                        }
+                        isLast={idx === wards.length - 1}
+                      />
+                    );
+                  })}
+                </GroupedCard>
+              </>
+            )
+          ) : activeTab === 'units' ? (
+            units.length === 0 ? (
+              <StateMessage
+                icon="layers-outline"
+                tone="neutral"
+                title="No units added"
+                message="Units created under wards will appear here."
+              />
+            ) : (
+              <>
+                <SectionHeader title="Parish Units" count={units.length} />
+                <GroupedCard>
+                  {units.map((unit, idx) => (
+                    <ListRow
+                      key={unit.id}
+                      title={unit.name}
+                      subtitle={unit.wardName || unit.wardId}
+                      icon="layers-outline"
+                      iconColor={Theme.colors.accent}
+                      trailing={
+                        <AppButton
+                          label="Delete"
+                          variant="danger"
+                          size="sm"
+                          onPress={() => deleteUnit(unit.id, unit.name)}
+                        />
+                      }
+                      isLast={idx === units.length - 1}
+                    />
+                  ))}
+                </GroupedCard>
+              </>
+            )
+          ) : families.length === 0 ? (
+            <StateMessage
+              icon="people-outline"
+              tone="neutral"
+              title="No families registered"
+              message="Registered parish families will appear here."
+            />
+          ) : (
+            <>
+              <SectionHeader title="Registered Families" count={families.length} />
+              <GroupedCard>
+                {families.map((family, idx) => {
+                  const subParts = [
+                    family.houseName,
+                    `${family.wardName || family.wardId} · ${family.unitName || family.unitId}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
 
-          {/* Wards Tab */}
-          {activeTab === 'wards' && wards.map((ward) => (
-            <View key={ward.id} style={styles.card}>
-              <Text style={styles.itemName}>{ward.name}</Text>
-              <TouchableOpacity
-                style={styles.deleteBtn}
-                onPress={() => deleteWard(ward.id, ward.name)}
-                activeOpacity={0.75}
-              >
-                <Text style={styles.deleteBtnText}>Delete</Text>
-              </TouchableOpacity>
-            </View>
-          ))}
+                  return (
+                    <View
+                      key={family.id}
+                      style={[
+                        styles.familyItem,
+                        idx < families.length - 1 && styles.familyDivider,
+                      ]}
+                    >
+                      <View style={styles.familyTopRow}>
+                        <View style={styles.familyTextCol}>
+                          <Text style={styles.familyName}>{family.familyName}</Text>
+                          <Text style={styles.familySub}>{subParts}</Text>
+                        </View>
+                      </View>
 
-          {/* Units Tab */}
-          {activeTab === 'units' && units.map((unit) => (
-            <View key={unit.id} style={styles.card}>
-              <View>
-                <Text style={styles.itemName}>{unit.name}</Text>
-                <Text style={styles.itemSub}>{unit.wardName || unit.wardId}</Text>
-              </View>
-              <TouchableOpacity
-                style={styles.deleteBtn}
-                onPress={() => deleteUnit(unit.id, unit.name)}
-                activeOpacity={0.75}
-              >
-                <Text style={styles.deleteBtnText}>Delete</Text>
-              </TouchableOpacity>
-            </View>
-          ))}
-
-          {/* Families Tab */}
-          {activeTab === 'families' && families.map((family) => (
-            <View key={family.id} style={styles.card}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.itemName}>{family.familyName}</Text>
-                <Text style={styles.itemSub}>{family.houseName}</Text>
-                <Text style={styles.itemSub}>{family.wardName || family.wardId} — {family.unitName || family.unitId}</Text>
-                <TouchableOpacity
-                  style={styles.addMemberBtn}
-                  onPress={() =>
-                    router.push({
-                      pathname: '/adminscreens/addmember',
-                      params: {
-                        familyId: family.id,
-                        familyName: family.familyName,
-                      },
-                    })
-                  }
-                  activeOpacity={0.75}
-                >
-                  <Text style={styles.addMemberText}>+ Add Member</Text>
-                </TouchableOpacity>
-              </View>
-              <TouchableOpacity
-                style={styles.deleteBtn}
-                onPress={() => deleteFamily(family.id, family.familyName)}
-                activeOpacity={0.75}
-              >
-                <Text style={styles.deleteBtnText}>Delete</Text>
-              </TouchableOpacity>
-            </View>
-          ))}
-
+                      <View style={styles.familyActionRow}>
+                        <AppButton
+                          label="+ Add Member"
+                          variant="secondary"
+                          size="sm"
+                          onPress={() =>
+                            router.push({
+                              pathname: '/adminscreens/addmember',
+                              params: {
+                                familyId: family.id,
+                                familyName: family.familyName,
+                              },
+                            })
+                          }
+                        />
+                        <AppButton
+                          label="Delete"
+                          variant="danger"
+                          size="sm"
+                          onPress={() => deleteFamily(family.id, family.familyName)}
+                        />
+                      </View>
+                    </View>
+                  );
+                })}
+              </GroupedCard>
+            </>
+          )}
         </ScrollView>
       )}
     </View>
@@ -402,113 +418,107 @@ export default function ManageDataScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    backgroundColor: '#090e1a',
+    backgroundColor: Theme.colors.bg,
   },
-  tabs: {
-    flexDirection: 'row',
-    backgroundColor: '#101a2e',
-    padding: 5,
-    margin: 15,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#1c2d4c',
-  },
-  tab: {
+  flex: {
     flex: 1,
-    paddingVertical: 10,
+  },
+  centerLoader: {
+    flex: 1,
+    justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 8,
   },
-  activeTab: {
-    backgroundColor: '#2b6cb0',
+  tabsWrap: {
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.md,
+    paddingBottom: Theme.spacing.xs,
   },
-  tabText: {
-    fontSize: 14,
-    color: '#94a7c6',
+  tabsBar: {
+    flexDirection: 'row',
+    backgroundColor: Theme.colors.surface,
+    padding: 4,
+    borderRadius: Theme.radius.md,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    gap: 4,
+  },
+  tabPill: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: Theme.radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  tabPillActive: {
+    backgroundColor: Theme.colors.accentSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(201, 167, 92, 0.28)',
+  },
+  tabLabel: {
+    color: Theme.colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+  },
+  tabLabelActive: {
+    color: Theme.colors.accent,
     fontWeight: '600',
   },
-  activeTabText: {
-    color: 'white',
-    fontWeight: '700',
+  content: {
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.md,
   },
-  list: {
-    padding: 15,
+  numberBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: Theme.radius.md,
+    backgroundColor: Theme.colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  card: {
-    backgroundColor: '#101a2e',
-    padding: 16,
-    borderRadius: 14,
+  numberBadgeText: {
+    color: Theme.colors.accent,
+    fontSize: 14,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  familyItem: {
+    padding: Theme.spacing.lg,
+    gap: Theme.spacing.md,
+  },
+  familyDivider: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Theme.colors.border,
+  },
+  familyTopRow: {
     flexDirection: 'row',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: '#1c2d4c',
   },
-  itemName: {
+  familyTextCol: {
+    flex: 1,
+  },
+  familyName: {
+    color: Theme.colors.textPrimary,
     fontSize: 16,
-    fontWeight: '700',
-    color: '#f0f4fc',
-  },
-  itemSub: {
-    fontSize: 13,
-    color: '#94a7c6',
-    marginTop: 3,
-  },
-  deleteBtn: {
-    backgroundColor: 'rgba(239, 68, 68, 0.2)',
-    borderWidth: 1,
-    borderColor: '#ef4444',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  deleteBtnText: {
-    color: '#ef4444',
-    fontSize: 13,
-    fontWeight: 'bold',
-  },
-  addMemberBtn: {
-    marginTop: 8,
-    backgroundColor: '#16233d',
-    borderWidth: 1,
-    borderColor: '#2b6cb0',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 6,
-    alignSelf: 'flex-start',
-  },
-  addMemberText: {
-    color: '#93c5fd',
-    fontSize: 13,
     fontWeight: '600',
   },
-  errorBox: {
-    margin: 16,
-    padding: 16,
-    borderRadius: 12,
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    borderWidth: 1,
-    borderColor: '#ef4444',
-    alignItems: 'center',
-    gap: 10,
-  },
-  errorText: {
-    color: '#fca5a5',
-    fontSize: 14,
-    textAlign: 'center',
-  },
-  retryBtn: {
-    backgroundColor: '#ef4444',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  retryBtnText: {
-    color: 'white',
-    fontWeight: '700',
+  familySub: {
+    color: Theme.colors.textSecondary,
     fontSize: 13,
+    marginTop: 3,
+    lineHeight: 18,
+  },
+  familyActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Theme.spacing.md,
+  },
+  pressedOpacity: {
+    opacity: 0.72,
   },
 });

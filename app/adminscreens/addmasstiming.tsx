@@ -1,40 +1,55 @@
-import { StyleSheet, Text, View, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform } from 'react-native';
-import { useState, useEffect } from 'react';
-import { useRouter } from 'expo-router';
-
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { collection, addDoc, getDocs, deleteDoc, doc, query, where, orderBy } from 'firebase/firestore';
-import { db } from '../../firebaseConfig';
+import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { Stack } from 'expo-router';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  query,
+  where,
+} from 'firebase/firestore';
+import { useEffect, useState } from 'react';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppButton } from '../../components/ui/AppButton';
+import { GroupedCard, ListRow } from '../../components/ui/GroupedCard';
+import { ScreenHeader } from '../../components/ui/ScreenHeader';
+import { SectionHeader } from '../../components/ui/SectionHeader';
+import { StateMessage } from '../../components/ui/StateMessage';
 import { DEFAULT_CHURCH_ID } from '../../constants/church';
+import { Theme } from '../../constants/theme';
+import { db } from '../../firebaseConfig';
 import { sortMassTimings } from '../../utils/sort';
 
-// Fixed day order & options — no typing allowed
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
 const LANGUAGES = ['Malayalam', 'English', 'Latin'];
 
 export default function AddMassTimingScreen() {
-  const router = useRouter();
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [timings, setTimings] = useState<any[]>([]);
-  
-  // Selected day from dropdown
-  const [selectedDay, setSelectedDay] = useState('');
-  const [showDayPicker, setShowDayPicker] = useState(false);
 
-  // Mass timings rows
+  const [selectedDay, setSelectedDay] = useState('');
   const [massTimings, setMassTimings] = useState([
-    { time: new Date(), timeString: '6:00 AM', language: 'Malayalam', showPicker: false }
+    { time: new Date(), timeString: '6:00 AM', language: 'Malayalam', showPicker: false },
   ]);
 
   useEffect(() => {
     fetchTimings();
   }, []);
 
-  // Fetch existing timings and sort by day order
   async function fetchTimings() {
     setLoadError(null);
     try {
@@ -51,7 +66,6 @@ export default function AddMassTimingScreen() {
     }
   }
 
-  // Format time to "6:30 AM" format
   function formatTime(date: Date): string {
     let hours = date.getHours();
     const minutes = date.getMinutes();
@@ -62,35 +76,30 @@ export default function AddMassTimingScreen() {
     return `${hours}:${minutesStr} ${ampm}`;
   }
 
-  // Add a new timing row
   function addTimingRow() {
     setMassTimings([
       ...massTimings,
-      { time: new Date(), timeString: '6:00 AM', language: 'Malayalam', showPicker: false }
+      { time: new Date(), timeString: '6:00 AM', language: 'Malayalam', showPicker: false },
     ]);
   }
 
-  // Remove a timing row
   function removeTimingRow(index: number) {
     setMassTimings(massTimings.filter((_, i) => i !== index));
   }
 
-  // Update language for a row
   function updateLanguage(index: number, language: string) {
     const updated = [...massTimings];
     updated[index] = { ...updated[index], language };
     setMassTimings(updated);
   }
 
-  // Show / toggle time picker for a specific row
   function showTimePicker(index: number) {
     const updated = [...massTimings];
     updated[index] = { ...updated[index], showPicker: !updated[index].showPicker };
     setMassTimings(updated);
   }
 
-  // Handle time change from picker
-  function onTimeChange(index: number, event: any, selectedDate?: Date) {
+  function onTimeChange(index: number, _event: any, selectedDate?: Date) {
     const updated = [...massTimings];
     updated[index] = {
       ...updated[index],
@@ -109,7 +118,6 @@ export default function AddMassTimingScreen() {
 
     setLoading(true);
     try {
-      // Check for duplicate day in Firestore
       const q = query(
         collection(db, 'masstimings'),
         where('churchId', '==', DEFAULT_CHURCH_ID)
@@ -120,12 +128,11 @@ export default function AddMassTimingScreen() {
       if (existingDays.includes(selectedDay)) {
         Alert.alert(
           'Day Already Exists',
-          'Mass timings for this day already exist. Please edit the existing day.'
+          'Mass timings for this day already exist. Please delete the existing day first.'
         );
         return;
       }
 
-      // Calculate order based on DAYS order
       const order = DAYS.indexOf(selectedDay);
 
       await addDoc(collection(db, 'masstimings'), {
@@ -141,12 +148,15 @@ export default function AddMassTimingScreen() {
 
       Alert.alert('Success', 'Mass timing added', [
         {
-          text: 'OK', onPress: () => {
+          text: 'OK',
+          onPress: () => {
             setSelectedDay('');
-            setMassTimings([{ time: new Date(), timeString: '6:00 AM', language: 'Malayalam', showPicker: false }]);
+            setMassTimings([
+              { time: new Date(), timeString: '6:00 AM', language: 'Malayalam', showPicker: false },
+            ]);
             fetchTimings();
-          }
-        }
+          },
+        },
       ]);
     } catch (error: any) {
       console.error('Error saving mass timing:', error?.code, error?.message, error);
@@ -170,229 +180,395 @@ export default function AddMassTimingScreen() {
             console.error('Error deleting mass timing:', error?.code, error?.message, error);
             Alert.alert('Error', error?.message || 'Failed to delete mass timing');
           }
-        }
-      }
+        },
+      },
     ]);
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-    >
-      <View style={styles.form}>
+    <View style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <ScreenHeader
+        title="Manage Mass Timings"
+        subtitle="Weekly liturgical schedule"
+        showBack
+      />
 
-        {/* Load Error Banner */}
-        {loadError && (
-          <View style={styles.errorBanner}>
-            <Text style={styles.errorBannerText}>⚠️ {loadError}</Text>
-            <TouchableOpacity style={styles.retryBtn} onPress={fetchTimings}>
-              <Text style={styles.retryBtnText}>Retry</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {/* Existing Timings */}
-        {timings.length > 0 && (
-          <>
-            <Text style={styles.sectionTitle}>Current Mass Timings</Text>
-            {timings.map((item) => (
-              <View key={item.id} style={styles.existingCard}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.existingDay}>{item.day}</Text>
-                  {item.timings && item.timings.map((t: any, i: number) => (
-                    <Text key={i} style={styles.existingTiming}>
-                      {t.time} — {t.language}
-                    </Text>
-                  ))}
-                </View>
-                <TouchableOpacity
-                  style={styles.deleteBtn}
-                  onPress={() => handleDelete(item.id, item.day)}
-                >
-                  <Text style={styles.deleteBtnText}>Delete</Text>
-                </TouchableOpacity>
-              </View>
-            ))}
-          </>
-        )}
-
-        {/* Add New Timing */}
-        <Text style={styles.sectionTitle}>Add New Day</Text>
-
-        {/* Day Dropdown */}
-        <Text style={styles.label}>Select Day *</Text>
-        <TouchableOpacity
-          style={styles.dropdown}
-          onPress={() => setShowDayPicker(!showDayPicker)}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, 20) + 28 },
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          <Text style={selectedDay ? styles.dropdownText : styles.dropdownPlaceholder}>
-            {selectedDay || 'Tap to select day'}
-          </Text>
-          <Text style={styles.dropdownArrow}>▼</Text>
-        </TouchableOpacity>
+          {loadError && (
+            <StateMessage
+              icon="alert-circle-outline"
+              tone="error"
+              title="Couldn't load mass timings"
+              message={loadError}
+              actionLabel="Retry"
+              onAction={fetchTimings}
+              style={styles.errorState}
+            />
+          )}
 
-        {/* Day Options */}
-        {showDayPicker && (
-          <View style={styles.dayOptions}>
-            {DAYS.map((day) => {
-              const alreadyExists = timings.some(t => t.day === day);
-              return (
-                <TouchableOpacity
-                  key={day}
-                  style={[
-                    styles.dayOption,
-                    selectedDay === day && styles.dayOptionSelected,
-                    alreadyExists && styles.dayOptionDisabled,
-                  ]}
-                  onPress={() => {
-                    if (!alreadyExists) {
-                      setSelectedDay(day);
-                      setShowDayPicker(false);
-                    } else {
-                      Alert.alert('Already Added', `${day} already has mass timings.`);
-                    }
-                  }}
-                >
-                  <Text style={[
-                    styles.dayOptionText,
-                    selectedDay === day && styles.dayOptionTextSelected,
-                    alreadyExists && styles.dayOptionTextDisabled,
-                  ]}>
-                    {day} {alreadyExists ? '(already added)' : ''}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        )}
+          {timings.length > 0 && (
+            <View style={styles.existingSection}>
+              <SectionHeader title="Current Mass Timings" count={timings.length} />
+              <GroupedCard>
+                {timings.map((item, idx) => {
+                  const summary = Array.isArray(item.timings)
+                    ? item.timings
+                        .map((t: any) => `${t.time} (${t.language})`)
+                        .join(' · ')
+                    : '';
 
-        {/* Mass Timings Rows */}
-        <Text style={styles.label}>Mass Timings *</Text>
-        {massTimings.map((timing, index) => (
-          <View key={index} style={styles.timingCard}>
+                  return (
+                    <ListRow
+                      key={item.id}
+                      title={item.day}
+                      subtitle={summary}
+                      icon="time-outline"
+                      iconColor={Theme.colors.success}
+                      trailing={
+                        <AppButton
+                          label="Delete"
+                          variant="danger"
+                          size="sm"
+                          onPress={() => handleDelete(item.id, item.day)}
+                        />
+                      }
+                      isLast={idx === timings.length - 1}
+                    />
+                  );
+                })}
+              </GroupedCard>
+            </View>
+          )}
 
-            {/* Time Picker Button */}
-            <TouchableOpacity
-              style={styles.timePicker}
-              onPress={() => showTimePicker(index)}
-            >
-              <Text style={styles.timePickerText}>🕐 {timing.timeString}</Text>
-              <Text style={styles.timePickerHint}>Tap to change</Text>
-            </TouchableOpacity>
+          <SectionHeader title="Add Day Schedule" />
+          <GroupedCard style={styles.card}>
+            <Text style={styles.label}>Select Day *</Text>
+            <View style={styles.dayChipsWrap}>
+              {DAYS.map((day) => {
+                const alreadyExists = timings.some(t => t.day === day);
+                const selected = selectedDay === day;
 
-            {/* Native Time Picker */}
-            {timing.showPicker && (
-              <View style={{ alignItems: 'center', marginVertical: 8 }}>
-                <DateTimePicker
-                  value={timing.time}
-                  mode="time"
-                  is24Hour={false}
-                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                  onChange={(event, date) => onTimeChange(index, event, date)}
-                />
-                {Platform.OS === 'ios' && (
-                  <TouchableOpacity
-                    style={{ alignSelf: 'flex-end', paddingHorizontal: 12, paddingVertical: 6, backgroundColor: '#eef3fb', borderRadius: 6, marginTop: 4 }}
-                    onPress={() => showTimePicker(index)}
+                return (
+                  <Pressable
+                    key={day}
+                    onPress={() => {
+                      if (!alreadyExists) {
+                        setSelectedDay(day);
+                      } else {
+                        Alert.alert('Already Added', `${day} already has mass timings.`);
+                      }
+                    }}
+                    style={({ pressed }) => [
+                      styles.dayChip,
+                      selected && styles.dayChipSelected,
+                      alreadyExists && styles.dayChipDisabled,
+                      pressed && styles.pressedOpacity,
+                    ]}
                   >
-                    <Text style={{ color: '#1a4c8b', fontWeight: '700', fontSize: 13 }}>Done</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            )}
-
-            {/* Language Buttons */}
-            <View style={styles.langButtons}>
-              {LANGUAGES.map((lang) => (
-                <TouchableOpacity
-                  key={lang}
-                  style={[styles.langBtn, timing.language === lang && styles.langBtnSelected]}
-                  onPress={() => updateLanguage(index, lang)}
-                >
-                  <Text style={[styles.langBtnText, timing.language === lang && styles.langBtnTextSelected]}>
-                    {lang}
-                  </Text>
-                </TouchableOpacity>
-              ))}
+                    <Text
+                      style={[
+                        styles.dayChipText,
+                        selected && styles.dayChipTextSelected,
+                        alreadyExists && styles.dayChipTextDisabled,
+                      ]}
+                    >
+                      {day}
+                    </Text>
+                    {alreadyExists && (
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={14}
+                        color={Theme.colors.textMuted}
+                      />
+                    )}
+                  </Pressable>
+                );
+              })}
             </View>
 
-            {/* Remove Row Button */}
-            {massTimings.length > 1 && (
-              <TouchableOpacity
-                style={styles.removeRowBtn}
-                onPress={() => removeTimingRow(index)}
+            <View style={styles.subHeaderRow}>
+              <Text style={styles.label}>Mass Timings *</Text>
+              <Pressable
+                onPress={addTimingRow}
+                style={({ pressed }) => [styles.addSlotBtn, pressed && styles.pressedOpacity]}
+                hitSlop={6}
               >
-                <Text style={styles.removeRowBtnText}>✕ Remove this time</Text>
-              </TouchableOpacity>
-            )}
+                <Ionicons name="add-circle-outline" size={16} color={Theme.colors.accent} />
+                <Text style={styles.addSlotText}>Add Time</Text>
+              </Pressable>
+            </View>
 
-          </View>
-        ))}
+            {massTimings.map((timing, index) => (
+              <View key={index} style={styles.timingCard}>
+                <View style={styles.slotTopRow}>
+                  <Pressable
+                    onPress={() => showTimePicker(index)}
+                    style={({ pressed }) => [styles.timeBtn, pressed && styles.pressedOpacity]}
+                  >
+                    <Ionicons name="time-outline" size={18} color={Theme.colors.accent} />
+                    <View>
+                      <Text style={styles.timeBtnText}>{timing.timeString}</Text>
+                      <Text style={styles.timeBtnHint}>Tap to change time</Text>
+                    </View>
+                  </Pressable>
 
-        {/* Add Another Time Button */}
-        <TouchableOpacity style={styles.addRowBtn} onPress={addTimingRow}>
-          <Text style={styles.addRowBtnText}>+ Add Another Time</Text>
-        </TouchableOpacity>
+                  {massTimings.length > 1 && (
+                    <Pressable
+                      onPress={() => removeTimingRow(index)}
+                      style={({ pressed }) => [
+                        styles.removeSlotBtn,
+                        pressed && styles.pressedOpacity,
+                      ]}
+                      accessibilityLabel="Remove time slot"
+                    >
+                      <Ionicons name="trash-outline" size={18} color={Theme.colors.danger} />
+                    </Pressable>
+                  )}
+                </View>
 
-        {/* Save Button */}
-        <TouchableOpacity
-          style={styles.saveButton}
-          onPress={handleSave}
-          disabled={loading}
-        >
-          {loading ? (
-            <ActivityIndicator color="white" />
-          ) : (
-            <Text style={styles.saveText}>Save Mass Timing</Text>
-          )}
-        </TouchableOpacity>
+                {timing.showPicker && (
+                  <View style={styles.pickerWrap}>
+                    <DateTimePicker
+                      value={timing.time}
+                      mode="time"
+                      is24Hour={false}
+                      themeVariant="dark"
+                      display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                      onChange={(event, date) => onTimeChange(index, event, date)}
+                    />
+                    {Platform.OS === 'ios' && (
+                      <AppButton
+                        label="Done"
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => showTimePicker(index)}
+                      />
+                    )}
+                  </View>
+                )}
 
-      </View>
-    </ScrollView>
+                <View style={styles.langRow}>
+                  {LANGUAGES.map((lang) => {
+                    const selected = timing.language === lang;
+                    return (
+                      <Pressable
+                        key={lang}
+                        onPress={() => updateLanguage(index, lang)}
+                        style={({ pressed }) => [
+                          styles.langChip,
+                          selected && styles.langChipSelected,
+                          pressed && styles.pressedOpacity,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.langChipText,
+                            selected && styles.langChipTextSelected,
+                          ]}
+                        >
+                          {lang}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ))}
+
+            <AppButton
+              label="Add Mass Timing"
+              icon="checkmark-outline"
+              onPress={handleSave}
+              loading={loading}
+              disabled={loading}
+              fullWidth
+              style={styles.saveBtn}
+            />
+          </GroupedCard>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#090e1a' },
-  form: { padding: 20 },
-  sectionTitle: { fontSize: 16, fontWeight: 'bold', color: '#f0f4fc', marginBottom: 10, marginTop: 15 },
-  label: { fontSize: 13, fontWeight: '600', color: '#94a7c6', marginBottom: 5, marginTop: 10 },
-  dropdown: { backgroundColor: '#101a2e', borderRadius: 12, padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderWidth: 1, borderColor: '#1c2d4c', marginBottom: 5 },
-  dropdownText: { fontSize: 15, color: '#f0f4fc' },
-  dropdownPlaceholder: { fontSize: 15, color: '#627694' },
-  dropdownArrow: { fontSize: 12, color: '#94a7c6' },
-  dayOptions: { backgroundColor: '#101a2e', borderRadius: 12, marginBottom: 15, borderWidth: 1, borderColor: '#1c2d4c', overflow: 'hidden' },
-  dayOption: { padding: 14, borderBottomWidth: 1, borderBottomColor: '#1c2d4c' },
-  dayOptionSelected: { backgroundColor: '#16233d' },
-  dayOptionDisabled: { backgroundColor: '#0c1322' },
-  dayOptionText: { fontSize: 15, color: '#94a7c6' },
-  dayOptionTextSelected: { color: '#ffffff', fontWeight: 'bold' },
-  dayOptionTextDisabled: { color: '#4a5568' },
-  timingCard: { backgroundColor: '#101a2e', borderRadius: 14, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: '#1c2d4c' },
-  timePicker: { backgroundColor: '#16233d', borderRadius: 10, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: '#1c2d4c' },
-  timePickerText: { fontSize: 18, color: '#93c5fd', fontWeight: 'bold' },
-  timePickerHint: { fontSize: 11, color: '#627694', marginTop: 2 },
-  langButtons: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-  langBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: '#16233d', borderWidth: 1, borderColor: '#1c2d4c' },
-  langBtnSelected: { backgroundColor: '#2b6cb0', borderColor: '#3b82f6' },
-  langBtnText: { fontSize: 13, color: '#94a7c6' },
-  langBtnTextSelected: { color: 'white', fontWeight: '600' },
-  removeRowBtn: { alignSelf: 'flex-end', marginTop: 5 },
-  removeRowBtnText: { color: '#ef4444', fontSize: 13 },
-  addRowBtn: { backgroundColor: '#16233d', padding: 12, borderRadius: 10, alignItems: 'center', marginBottom: 15, borderWidth: 1, borderColor: '#1c2d4c' },
-  addRowBtnText: { color: '#93c5fd', fontWeight: '600' },
-  saveButton: { backgroundColor: '#2b6cb0', padding: 16, borderRadius: 12, alignItems: 'center', marginTop: 5, marginBottom: 30, shadowColor: '#2b6cb0', shadowOpacity: 0.35, shadowRadius: 8, elevation: 4 },
-  saveText: { color: 'white', fontSize: 16, fontWeight: 'bold' },
-  existingCard: { backgroundColor: '#101a2e', padding: 16, borderRadius: 14, marginBottom: 10, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#1c2d4c' },
-  existingDay: { fontSize: 15, fontWeight: 'bold', color: '#f0f4fc', marginBottom: 4 },
-  existingTiming: { fontSize: 13, color: '#94a7c6' },
-  deleteBtn: { backgroundColor: 'rgba(239, 68, 68, 0.2)', borderWidth: 1, borderColor: '#ef4444', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
-  deleteBtnText: { color: '#ef4444', fontSize: 13, fontWeight: 'bold' },
-  errorBanner: { backgroundColor: 'rgba(239, 68, 68, 0.15)', borderWidth: 1, borderColor: '#ef4444', borderRadius: 12, padding: 14, marginBottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  errorBannerText: { color: '#fca5a5', fontSize: 13, flex: 1 },
-  retryBtn: { backgroundColor: '#ef4444', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
-  retryBtnText: { color: 'white', fontSize: 12, fontWeight: '700' },
+  root: {
+    flex: 1,
+    backgroundColor: Theme.colors.bg,
+  },
+  flex: {
+    flex: 1,
+  },
+  content: {
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.md,
+  },
+  errorState: {
+    marginBottom: Theme.spacing.lg,
+  },
+  existingSection: {
+    marginBottom: Theme.spacing.xl,
+  },
+  card: {
+    padding: Theme.spacing.lg,
+  },
+  label: {
+    color: Theme.colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '500',
+    marginBottom: 8,
+  },
+  dayChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Theme.spacing.sm,
+    marginBottom: Theme.spacing.lg,
+  },
+  dayChip: {
+    minHeight: 44,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radius.md,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  dayChipSelected: {
+    backgroundColor: Theme.colors.accentSoft,
+    borderColor: Theme.colors.accent,
+  },
+  dayChipDisabled: {
+    backgroundColor: Theme.colors.surfaceSubtle,
+    opacity: 0.6,
+  },
+  dayChipText: {
+    color: Theme.colors.textPrimary,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  dayChipTextSelected: {
+    color: Theme.colors.accent,
+    fontWeight: '600',
+  },
+  dayChipTextDisabled: {
+    color: Theme.colors.textMuted,
+  },
+  subHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Theme.spacing.xs,
+  },
+  addSlotBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 36,
+    paddingHorizontal: 8,
+  },
+  addSlotText: {
+    color: Theme.colors.accent,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  timingCard: {
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderRadius: Theme.radius.md,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    padding: Theme.spacing.md,
+    marginBottom: Theme.spacing.md,
+  },
+  slotTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Theme.spacing.sm,
+  },
+  timeBtn: {
+    flex: 1,
+    minHeight: 50,
+    backgroundColor: Theme.colors.surface,
+    borderRadius: Theme.radius.sm,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Theme.spacing.md,
+  },
+  timeBtnText: {
+    color: Theme.colors.textPrimary,
+    fontSize: 16,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  timeBtnHint: {
+    color: Theme.colors.textMuted,
+    fontSize: 11,
+    marginTop: 1,
+  },
+  removeSlotBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: Theme.spacing.xs,
+  },
+  pickerWrap: {
+    backgroundColor: Theme.colors.surface,
+    borderRadius: Theme.radius.sm,
+    padding: Theme.spacing.sm,
+    marginBottom: Theme.spacing.sm,
+    alignItems: 'center',
+  },
+  langRow: {
+    flexDirection: 'row',
+    gap: Theme.spacing.sm,
+  },
+  langChip: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: Theme.radius.sm,
+    backgroundColor: Theme.colors.surface,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  langChipSelected: {
+    backgroundColor: Theme.colors.accentSoft,
+    borderColor: Theme.colors.accent,
+  },
+  langChipText: {
+    color: Theme.colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  langChipTextSelected: {
+    color: Theme.colors.accent,
+    fontWeight: '600',
+  },
+  saveBtn: {
+    marginTop: Theme.spacing.xs,
+  },
+  pressedOpacity: {
+    opacity: 0.72,
+  },
 });
