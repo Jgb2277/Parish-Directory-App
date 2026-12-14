@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useRouter } from 'expo-router';
-import { createUserWithEmailAndPassword } from 'firebase/auth';
+import { createUserWithEmailAndPassword, sendEmailVerification } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -318,6 +318,7 @@ export default function RegisterScreen() {
         // Account information
         role: 'user',
         status: 'pending',
+        emailVerified: false,
         churchId: DEFAULT_CHURCH_ID,
 
         createdAt: new Date().toISOString(),
@@ -330,18 +331,14 @@ export default function RegisterScreen() {
       // Save registration request
       await setDoc(doc(db, 'users', user.uid), userPayload);
 
-      console.log('REGISTRATION CREATED:', user.uid);
+      try {
+        await sendEmailVerification(user);
+      } catch (verifyErr) {
+        console.warn('Initial verification email send failed:', verifyErr);
+      }
 
-      Alert.alert(
-        'Request Submitted',
-        'Your access request has been sent to the parish admin. You will be notified once approved.',
-        [
-          {
-            text: 'OK',
-            onPress: () => router.replace('/pending'),
-          },
-        ]
-      );
+      console.log('REGISTRATION CREATED:', user.uid);
+      router.replace('/verifyemail' as any);
     } catch (error: any) {
       console.log('Registration error:', error);
 
