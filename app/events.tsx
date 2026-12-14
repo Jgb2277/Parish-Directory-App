@@ -1,12 +1,33 @@
+import { Ionicons } from '@expo/vector-icons';
+import { Stack } from 'expo-router';
 import { addDoc, collection, deleteDoc, doc, getDocs, orderBy, query, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ImageBackground, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppButton } from '../components/ui/AppButton';
+import { GroupedCard } from '../components/ui/GroupedCard';
+import { ScreenHeader } from '../components/ui/ScreenHeader';
+import { SectionHeader } from '../components/ui/SectionHeader';
+import { StateMessage } from '../components/ui/StateMessage';
 import { DEFAULT_CHURCH_ID } from '../constants/church';
-import { DarkThemeColors } from '../constants/theme';
+import { Theme } from '../constants/theme';
 import { auth, db } from '../firebaseConfig';
 import { useIsAdmin } from '../hooks/useIsAdmin';
 import { sortNewestFirst } from '../utils/sort';
+
+const EVENT_BLUE = '#6B9BD2';
+const EVENT_BLUE_SOFT = 'rgba(107, 155, 210, 0.14)';
 
 export default function EventsScreen() {
   const { isAdmin } = useIsAdmin();
@@ -23,7 +44,9 @@ export default function EventsScreen() {
   const [location, setLocation] = useState('');
   const [description, setDescription] = useState('');
 
-  useEffect(() => { fetchEvents(); }, []);
+  useEffect(() => {
+    fetchEvents();
+  }, []);
 
   async function fetchEvents() {
     if (!auth.currentUser) {
@@ -56,11 +79,19 @@ export default function EventsScreen() {
     setSaving(true);
     try {
       await addDoc(collection(db, 'events'), {
-        title, date, time, location, description,
+        title,
+        date,
+        time,
+        location,
+        description,
         churchId: DEFAULT_CHURCH_ID,
         createdAt: new Date().toISOString(),
       });
-      setTitle(''); setDate(''); setTime(''); setLocation(''); setDescription('');
+      setTitle('');
+      setDate('');
+      setTime('');
+      setLocation('');
+      setDescription('');
       fetchEvents();
       Alert.alert('Success', 'Event added');
     } catch (error: any) {
@@ -75,7 +106,8 @@ export default function EventsScreen() {
     Alert.alert('Delete', 'Delete this event?', [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Delete', style: 'destructive',
+        text: 'Delete',
+        style: 'destructive',
         onPress: async () => {
           try {
             await deleteDoc(doc(db, 'events', id));
@@ -84,361 +116,350 @@ export default function EventsScreen() {
             console.error('Error deleting event:', error?.code, error?.message, error);
             Alert.alert('Error', error?.message || 'Failed to delete event');
           }
-        }
-      }
+        },
+      },
     ]);
   }
 
-  if (loading) {
-    return (
-      <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color={DarkThemeColors.primaryLight} />
-      </View>
-    );
-  }
-
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-    >
-      <ImageBackground
-        source={require('../assets/images/header.png')}
-        style={[styles.header, { paddingTop: Math.max(insets.top, 20) + 52 }]}
-        imageStyle={styles.headerImage}
-      >
-        <View style={styles.headerOverlay} pointerEvents="none" />
-        <View style={styles.headerRow}>
-          <View style={styles.headerTitles}>
-            <Text style={styles.title}>📅 Parish Events</Text>
-            <Text style={styles.subtitle}>Marth Mariam Forane Church</Text>
-          </View>
-          {isAdmin && (
-            <TouchableOpacity
-              style={[styles.editBtn, editMode && styles.editBtnActive]}
+    <View style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <ScreenHeader
+        title="Parish Events"
+        subtitle="Feasts, retreats & gatherings"
+        showBack
+        rightAction={
+          isAdmin ? (
+            <Pressable
               onPress={() => setEditMode(!editMode)}
-              activeOpacity={0.75}
+              style={({ pressed }) => [
+                styles.headerPill,
+                editMode && styles.headerPillActive,
+                pressed && styles.pressedOpacity,
+              ]}
+              hitSlop={6}
             >
-              <Text style={styles.editBtnText}>{editMode ? '✕ Done' : '✏️ Edit'}</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      </ImageBackground>
+              <Ionicons
+                name={editMode ? 'close-outline' : 'add-outline'}
+                size={16}
+                color={editMode ? Theme.colors.primaryText : Theme.colors.accent}
+              />
+              <Text style={[styles.headerPillText, editMode && styles.headerPillTextActive]}>
+                {editMode ? 'Close' : 'Add'}
+              </Text>
+            </Pressable>
+          ) : undefined
+        }
+      />
 
-      {/* Add Form — Edit Mode Only */}
-      {editMode && (
-        <View style={styles.editSection}>
-          <Text style={styles.editSectionTitle}>Add New Event</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Event Title *"
-            placeholderTextColor="#8c9ba5"
-            value={title}
-            onChangeText={setTitle}
-          />
-          <TextInput
-            style={styles.input}
-            placeholder="Date * e.g. 02 July 2026"
-            placeholderTextColor="#8c9ba5"
-            value={date}
-            onChangeText={setDate}
-          />
-          <TextInput
-            style={styles.input}
-            placeholder="Time * e.g. 10:00 AM"
-            placeholderTextColor="#8c9ba5"
-            value={time}
-            onChangeText={setTime}
-          />
-          <TextInput
-            style={styles.input}
-            placeholder="Location *"
-            placeholderTextColor="#8c9ba5"
-            value={location}
-            onChangeText={setLocation}
-          />
-          <TextInput
-            style={[styles.input, styles.textArea]}
-            placeholder="Description"
-            placeholderTextColor="#8c9ba5"
-            value={description}
-            onChangeText={setDescription}
-            multiline
-            numberOfLines={3}
-          />
-          <TouchableOpacity
-            style={[styles.saveButton, saving && { opacity: 0.6 }]}
-            onPress={handleAdd}
-            disabled={saving}
-            activeOpacity={0.8}
-          >
-            {saving ? (
-              <ActivityIndicator color="white" />
-            ) : (
-              <Text style={styles.saveText}>Save Event</Text>
-            )}
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {/* Events List */}
-      {loadError ? (
-        <View style={styles.errorBox}>
-          <Text style={styles.errorText}>⚠️ {loadError}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={fetchEvents}>
-            <Text style={styles.retryBtnText}>Retry</Text>
-          </TouchableOpacity>
-        </View>
-      ) : events.length === 0 ? (
-        <View style={styles.emptyState}>
-          <Text style={styles.emptyText}>No upcoming events scheduled</Text>
+      {loading ? (
+        <View style={styles.centerContainer}>
+          <ActivityIndicator size="large" color={Theme.colors.accent} />
         </View>
       ) : (
-        <View style={styles.list}>
-          {events.map((event) => (
-            <View key={event.id} style={styles.card}>
-              <View style={styles.cardTop}>
-                <View style={styles.dateBox}>
-                  <Text style={styles.dateText}>📅 {event.date}</Text>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <ScrollView
+            style={styles.flex}
+            contentContainerStyle={[
+              styles.content,
+              { paddingBottom: Math.max(insets.bottom, 20) + 24 },
+            ]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {isAdmin && editMode && (
+              <GroupedCard style={styles.formCard}>
+                <View style={styles.formHeaderRow}>
+                  <View style={styles.formHeaderIcon}>
+                    <Ionicons name="calendar-outline" size={18} color={EVENT_BLUE} />
+                  </View>
+                  <Text style={styles.formTitle}>Add New Event</Text>
                 </View>
-                {editMode && (
-                  <TouchableOpacity
-                    style={styles.deleteBtn}
-                    onPress={() => handleDelete(event.id)}
-                    activeOpacity={0.75}
-                  >
-                    <Text style={styles.deleteBtnText}>Delete</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-              <Text style={styles.eventTitle}>{event.title}</Text>
-              <Text style={styles.eventTime}>🕐 {event.time}</Text>
-              <Text style={styles.eventLocation}>📍 {event.location}</Text>
-              {event.description ? <Text style={styles.eventDesc}>{event.description}</Text> : null}
-            </View>
-          ))}
-        </View>
+
+                <Text style={styles.inputLabel}>Event Title *</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="e.g. Parish Feast Celebration"
+                  placeholderTextColor={Theme.colors.textMuted}
+                  value={title}
+                  onChangeText={setTitle}
+                />
+
+                <View style={styles.twoColRow}>
+                  <View style={styles.twoColItem}>
+                    <Text style={styles.inputLabel}>Date *</Text>
+                    <TextInput
+                      style={[styles.input, styles.tabularInput]}
+                      placeholder="15 Aug 2026"
+                      placeholderTextColor={Theme.colors.textMuted}
+                      value={date}
+                      onChangeText={setDate}
+                    />
+                  </View>
+                  <View style={styles.twoColItem}>
+                    <Text style={styles.inputLabel}>Time *</Text>
+                    <TextInput
+                      style={[styles.input, styles.tabularInput]}
+                      placeholder="10:00 AM"
+                      placeholderTextColor={Theme.colors.textMuted}
+                      value={time}
+                      onChangeText={setTime}
+                    />
+                  </View>
+                </View>
+
+                <Text style={styles.inputLabel}>Location *</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="e.g. Main Church Hall"
+                  placeholderTextColor={Theme.colors.textMuted}
+                  value={location}
+                  onChangeText={setLocation}
+                />
+
+                <Text style={styles.inputLabel}>Description</Text>
+                <TextInput
+                  style={[styles.input, styles.textArea]}
+                  placeholder="Optional event details..."
+                  placeholderTextColor={Theme.colors.textMuted}
+                  value={description}
+                  onChangeText={setDescription}
+                  multiline
+                />
+
+                <AppButton
+                  label="Add Event"
+                  icon="checkmark-outline"
+                  onPress={handleAdd}
+                  loading={saving}
+                  disabled={saving}
+                  fullWidth
+                />
+              </GroupedCard>
+            )}
+
+            {loadError ? (
+              <StateMessage
+                icon="alert-circle-outline"
+                tone="error"
+                title="Couldn't load events"
+                message={loadError}
+                actionLabel="Retry"
+                onAction={fetchEvents}
+              />
+            ) : events.length === 0 ? (
+              <StateMessage
+                icon="calendar-outline"
+                tone="neutral"
+                title="No upcoming events"
+                message="Upcoming feasts, retreats, and parish gatherings will appear here."
+              />
+            ) : (
+              <>
+                <SectionHeader title="Upcoming Events" count={events.length} />
+                {events.map(item => (
+                  <GroupedCard key={item.id} style={styles.eventCard}>
+                    <View style={styles.eventTopRow}>
+                      <View style={styles.datePill}>
+                        <Ionicons name="calendar-outline" size={14} color={EVENT_BLUE} />
+                        <Text style={styles.datePillText}>
+                          {item.date} · {item.time}
+                        </Text>
+                      </View>
+
+                      {isAdmin && editMode && (
+                        <Pressable
+                          onPress={() => handleDelete(item.id)}
+                          style={({ pressed }) => [
+                            styles.deleteIconBtn,
+                            pressed && styles.pressedOpacity,
+                          ]}
+                          accessibilityLabel={`Delete ${item.title}`}
+                        >
+                          <Ionicons name="trash-outline" size={18} color={Theme.colors.danger} />
+                        </Pressable>
+                      )}
+                    </View>
+
+                    <Text style={styles.eventTitle}>{item.title}</Text>
+
+                    <View style={styles.locationRow}>
+                      <Ionicons name="location-outline" size={15} color={Theme.colors.textSecondary} />
+                      <Text style={styles.locationText}>{item.location}</Text>
+                    </View>
+
+                    {!!item.description && (
+                      <Text style={styles.descriptionText}>{item.description}</Text>
+                    )}
+                  </GroupedCard>
+                ))}
+              </>
+            )}
+          </ScrollView>
+        </KeyboardAvoidingView>
       )}
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    backgroundColor: DarkThemeColors.background,
+    backgroundColor: Theme.colors.bg,
+  },
+  flex: {
+    flex: 1,
   },
   centerContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: DarkThemeColors.background,
   },
-  header: {
-    backgroundColor: '#0a1628',
-    paddingBottom: 24,
-    paddingHorizontal: 16,
-    minHeight: 180,
-    justifyContent: 'flex-end',
-    overflow: 'hidden',
-    borderBottomWidth: 1,
-    borderBottomColor: DarkThemeColors.surfaceBorder,
+  content: {
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.md,
   },
-  headerImage: {
-    resizeMode: 'cover',
-    transform: [{ scale: 1.05 }],
-  },
-  headerOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(5, 10, 20, 0.55)',
-  },
-  headerRow: {
+  headerPill: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-  },
-  headerTitles: {
-    flex: 1,
-    paddingRight: 10,
-  },
-  title: {
-    color: DarkThemeColors.textWhite,
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-  },
-  subtitle: {
-    color: '#93c5fd',
-    fontSize: 13,
-    marginTop: 4,
-    letterSpacing: 0.5,
-  },
-  editBtn: {
-    backgroundColor: 'rgba(43, 108, 176, 0.3)',
+    gap: 5,
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: Theme.radius.full,
+    backgroundColor: Theme.colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
+    borderColor: Theme.colors.borderStrong,
   },
-  editBtnActive: {
-    backgroundColor: 'rgba(239, 68, 68, 0.3)',
-    borderColor: 'rgba(239, 68, 68, 0.5)',
+  headerPillActive: {
+    backgroundColor: Theme.colors.primaryBg,
+    borderColor: Theme.colors.primaryBg,
   },
-  editBtnText: {
-    color: DarkThemeColors.textWhite,
-    fontWeight: '700',
+  headerPillText: {
+    color: Theme.colors.accent,
     fontSize: 13,
+    fontWeight: '600',
   },
-  editSection: {
-    margin: 16,
-    backgroundColor: DarkThemeColors.surface,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    padding: 16,
-    shadowColor: '#000000',
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
+  headerPillTextActive: {
+    color: Theme.colors.primaryText,
   },
-  editSectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: DarkThemeColors.textPrimary,
-    marginBottom: 12,
+  pressedOpacity: {
+    opacity: 0.72,
+  },
+  formCard: {
+    padding: Theme.spacing.lg,
+    marginBottom: Theme.spacing.xl,
+  },
+  formHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Theme.spacing.sm,
+    marginBottom: Theme.spacing.md,
+  },
+  formHeaderIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: Theme.radius.sm,
+    backgroundColor: EVENT_BLUE_SOFT,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  formTitle: {
+    color: Theme.colors.textPrimary,
+    fontSize: 17,
+    fontWeight: '600',
+  },
+  inputLabel: {
+    color: Theme.colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '500',
+    marginBottom: 6,
   },
   input: {
-    backgroundColor: DarkThemeColors.inputBackground,
-    borderRadius: 10,
-    padding: 12,
-    fontSize: 14,
-    marginBottom: 10,
-    color: DarkThemeColors.textPrimary,
+    minHeight: 46,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderRadius: Theme.radius.md,
     borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
+    borderColor: Theme.colors.border,
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.sm,
+    color: Theme.colors.textPrimary,
+    fontSize: 15,
+    marginBottom: Theme.spacing.md,
+  },
+  tabularInput: {
+    fontVariant: ['tabular-nums'],
+  },
+  twoColRow: {
+    flexDirection: 'row',
+    gap: Theme.spacing.md,
+  },
+  twoColItem: {
+    flex: 1,
   },
   textArea: {
-    height: 80,
+    minHeight: 88,
     textAlignVertical: 'top',
   },
-  saveButton: {
-    backgroundColor: DarkThemeColors.primary,
-    paddingVertical: 14,
-    borderRadius: 10,
-    alignItems: 'center',
-    marginTop: 4,
+  eventCard: {
+    padding: Theme.spacing.lg,
+    marginBottom: Theme.spacing.md,
   },
-  saveText: {
-    color: 'white',
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  list: {
-    padding: 16,
-    gap: 12,
-  },
-  emptyState: {
-    alignItems: 'center',
-    padding: 40,
-  },
-  emptyText: {
-    fontSize: 15,
-    color: DarkThemeColors.textMuted,
-  },
-  card: {
-    backgroundColor: DarkThemeColors.surface,
-    padding: 16,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    shadowColor: '#000000',
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
-  },
-  cardTop: {
+  eventTopRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    justifyContent: 'space-between',
+    marginBottom: Theme.spacing.sm,
   },
-  dateBox: {
-    backgroundColor: DarkThemeColors.surfaceElevated,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
+  datePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: EVENT_BLUE_SOFT,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 8,
+    borderRadius: Theme.radius.full,
   },
-  dateText: {
-    color: DarkThemeColors.primaryLight,
-    fontWeight: '700',
+  datePillText: {
+    color: EVENT_BLUE,
     fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
-  deleteBtn: {
-    backgroundColor: 'rgba(239, 68, 68, 0.2)',
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.4)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 6,
-  },
-  deleteBtnText: {
-    color: '#f87171',
-    fontSize: 11,
-    fontWeight: '700',
+  deleteIconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: Theme.radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -8,
   },
   eventTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: DarkThemeColors.textPrimary,
-    marginBottom: 6,
+    color: Theme.colors.textPrimary,
+    fontSize: 18,
+    fontWeight: '600',
+    lineHeight: 24,
+    marginBottom: Theme.spacing.xs,
   },
-  eventTime: {
-    fontSize: 13,
-    color: DarkThemeColors.textSecondary,
-    marginBottom: 4,
-  },
-  eventLocation: {
-    fontSize: 13,
-    color: DarkThemeColors.textSecondary,
-    marginBottom: 6,
-  },
-  eventDesc: {
-    fontSize: 13,
-    color: DarkThemeColors.textMuted,
-    lineHeight: 19,
-    marginTop: 2,
-  },
-  errorBox: {
-    margin: 16,
-    padding: 16,
-    borderRadius: 12,
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    borderWidth: 1,
-    borderColor: '#ef4444',
+  locationRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 6,
+    marginBottom: Theme.spacing.sm,
   },
-  errorText: {
-    color: '#fca5a5',
+  locationText: {
+    color: Theme.colors.textSecondary,
     fontSize: 14,
-    textAlign: 'center',
+    flex: 1,
   },
-  retryBtn: {
-    backgroundColor: '#ef4444',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  retryBtnText: {
-    color: 'white',
-    fontWeight: '700',
-    fontSize: 13,
+  descriptionText: {
+    color: Theme.colors.textSecondary,
+    fontSize: 14,
+    lineHeight: 21,
+    paddingTop: Theme.spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: Theme.colors.border,
   },
 });

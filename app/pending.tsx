@@ -1,7 +1,11 @@
-import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { Stack, useRouter } from 'expo-router';
 import { signOut } from 'firebase/auth';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppButton } from '../components/ui/AppButton';
+import { GroupedCard } from '../components/ui/GroupedCard';
+import { Theme } from '../constants/theme';
 import { auth } from '../firebaseConfig';
 
 export default function PendingScreen() {
@@ -19,134 +23,156 @@ export default function PendingScreen() {
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={[
-        styles.scrollContent,
-        { paddingBottom: Math.max(insets.bottom, 20) + 24 }
-      ]}
-      showsVerticalScrollIndicator={false}
-    >
-      <View style={[styles.header, { paddingTop: Math.max(insets.top, 20) + 24 }]}>
-        <Text style={styles.churchName}>Marth Mariam Forane Church</Text>
-        <Text style={styles.location}>Thuruthy</Text>
-      </View>
-
-      <View style={styles.content}>
-        <Text style={styles.emoji}>⏳</Text>
-        <Text style={styles.title}>Request Pending</Text>
-        <Text style={styles.message}>
-          Your access request has been submitted to the parish administration.
-          You will receive access once your parish registration is verified and approved.
-        </Text>
-        <View style={styles.infoCard}>
-          <Text style={styles.contactTitle}>Need Assistance?</Text>
-          <Text style={styles.contactText}>
-            For urgent requests, please contact the Parish Office.
-          </Text>
+    <View style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <ScrollView
+        style={styles.flex}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: Math.max(insets.top, 20) + Theme.spacing.xl,
+            paddingBottom: Math.max(insets.bottom, 20) + Theme.spacing.xl,
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.brandBlock}>
+          <Text style={styles.churchEyebrow}>THURUTHY · KOTTAYAM</Text>
+          <Text style={styles.churchName}>Marth Mariam Forane Church</Text>
         </View>
 
-        <TouchableOpacity
-          style={styles.logoutButton}
-          onPress={handleLogout}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.logoutText}>Sign Out</Text>
-        </TouchableOpacity>
-      </View>
-    </ScrollView>
+        <GroupedCard style={styles.card}>
+          <View style={styles.iconWell}>
+            <Ionicons name="time-outline" size={32} color={Theme.colors.warning} />
+          </View>
+
+          <Text style={styles.microLabel}>APPROVAL PENDING</Text>
+          <Text style={styles.title}>Awaiting Parish Verification</Text>
+          <Text style={styles.message}>
+            Your access request has been received. A parish administrator at Marth
+            Mariam Forane Church will review and approve your account shortly.
+          </Text>
+
+          <View style={styles.infoBox}>
+            <Ionicons
+              name="information-circle-outline"
+              size={18}
+              color={Theme.colors.accent}
+            />
+            <View style={styles.infoTextCol}>
+              <Text style={styles.infoTitle}>Need Assistance?</Text>
+              <Text style={styles.infoBody}>
+                For urgent requests, please contact the Parish Office directly.
+              </Text>
+            </View>
+          </View>
+        </GroupedCard>
+
+        <View style={styles.footerAction}>
+          <AppButton
+            label="Sign Out"
+            icon="log-out-outline"
+            variant="secondary"
+            onPress={handleLogout}
+            fullWidth
+          />
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    backgroundColor: '#090e1a',
+    backgroundColor: Theme.colors.bg,
+  },
+  flex: {
+    flex: 1,
   },
   scrollContent: {
     flexGrow: 1,
+    paddingHorizontal: Theme.spacing.lg,
+    justifyContent: 'space-between',
   },
-  header: {
-    backgroundColor: '#0d182b',
-    paddingBottom: 28,
-    paddingHorizontal: 20,
+  brandBlock: {
     alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#172a45',
+    marginBottom: Theme.spacing.xl,
   },
-  churchName: {
-    color: 'white',
-    fontSize: 22,
-    fontWeight: '800',
-    textAlign: 'center',
-    letterSpacing: 0.3,
-  },
-  location: {
-    color: '#93c5fd',
-    fontSize: 14,
-    marginTop: 5,
-    letterSpacing: 0.5,
-  },
-  content: {
-    flex: 1,
-    padding: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emoji: {
-    fontSize: 56,
-    marginBottom: 16,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#f0f4fc',
-    marginBottom: 12,
-  },
-  message: {
-    fontSize: 15,
-    color: '#94a7c6',
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: 20,
-    paddingHorizontal: 10,
-  },
-  infoCard: {
-    backgroundColor: '#101a2e',
-    borderRadius: 14,
-    padding: 18,
-    width: '100%',
-    marginBottom: 28,
-    borderWidth: 1,
-    borderColor: '#1c2d4c',
-    alignItems: 'center',
-  },
-  contactTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#d4af37',
+  churchEyebrow: {
+    color: Theme.colors.accent,
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 1,
     marginBottom: 4,
   },
-  contactText: {
-    fontSize: 13,
-    color: '#94a7c6',
+  churchName: {
+    color: Theme.colors.textPrimary,
+    fontSize: 20,
+    fontWeight: '600',
     textAlign: 'center',
+  },
+  card: {
+    padding: 24,
+    alignItems: 'center',
+  },
+  iconWell: {
+    width: 68,
+    height: 68,
+    borderRadius: Theme.radius.full,
+    backgroundColor: Theme.colors.warningSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Theme.spacing.lg,
+  },
+  microLabel: {
+    color: Theme.colors.warning,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.1,
+    marginBottom: 6,
+  },
+  title: {
+    color: Theme.colors.textPrimary,
+    fontSize: 21,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginBottom: Theme.spacing.sm,
+  },
+  message: {
+    color: Theme.colors.textSecondary,
+    fontSize: 15,
+    lineHeight: 22,
+    textAlign: 'center',
+    marginBottom: Theme.spacing.xl,
+  },
+  infoBox: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Theme.spacing.sm,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderRadius: Theme.radius.md,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    padding: Theme.spacing.md,
+  },
+  infoTextCol: {
+    flex: 1,
+  },
+  infoTitle: {
+    color: Theme.colors.textPrimary,
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 2,
+  },
+  infoBody: {
+    color: Theme.colors.textSecondary,
+    fontSize: 13,
     lineHeight: 18,
   },
-  logoutButton: {
-    backgroundColor: '#ef4444',
-    paddingHorizontal: 36,
-    paddingVertical: 14,
-    borderRadius: 12,
-    shadowColor: '#ef4444',
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
-  },
-  logoutText: {
-    color: 'white',
-    fontSize: 15,
-    fontWeight: '700',
+  footerAction: {
+    marginTop: Theme.spacing.xl,
   },
 });

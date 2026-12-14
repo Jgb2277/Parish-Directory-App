@@ -1,20 +1,40 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { signOut } from 'firebase/auth';
 import { addDoc, collection, doc, getDoc, getDocs, query, updateDoc, where } from 'firebase/firestore';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ImageBackground, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppButton } from '@/components/ui/AppButton';
+import { GroupedCard, ListRow } from '@/components/ui/GroupedCard';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { StateMessage } from '@/components/ui/StateMessage';
+import { Theme } from '@/constants/theme';
+import { DEFAULT_CHURCH_ID } from '../constants/church';
 import { auth, db } from '../firebaseConfig';
 import { useIsAdmin } from '../hooks/useIsAdmin';
-import { DEFAULT_CHURCH_ID } from '../constants/church';
+import { backfillFamilyDirectoryIndex, syncSingleFamilyToIndex } from '../utils/familyIndex';
 import { sortNewestFirst } from '../utils/sort';
 
 export default function AdminScreen() {
   const { isAdmin, loading: checkingAdmin } = useIsAdmin();
   const [pendingUsers, setPendingUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [pendingLoadError, setPendingLoadError] = useState<string | null>(null);
   const [locationRequests, setLocationRequests] = useState<any[]>([]);
   const [loadingLocationRequests, setLoadingLocationRequests] = useState(true);
+  const [locationLoadError, setLocationLoadError] = useState<string | null>(null);
   const [processingUserId, setProcessingUserId] = useState<string | null>(null);
   const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -32,6 +52,9 @@ export default function AdminScreen() {
       if (isAdmin) {
         fetchPendingUsers();
         fetchLocationRequests();
+        if (auth.currentUser) {
+          void backfillFamilyDirectoryIndex();
+        }
       }
     }, [isAdmin])
   );
@@ -47,6 +70,7 @@ export default function AdminScreen() {
       setLoadingLocationRequests(false);
       return;
     }
+    setLocationLoadError(null);
     try {
       const q = query(
         collection(db, 'wardUnitChangeRequests'),
@@ -56,15 +80,15 @@ export default function AdminScreen() {
 
       const snapshot = await getDocs(q);
 
-      const requests = snapshot.docs.map(doc => ({
+      const requests = snapshot.docs.map((doc) => ({
         id: doc.id,
-        ...doc.data()
+        ...doc.data(),
       }));
 
       setLocationRequests(sortNewestFirst(requests));
-
     } catch (error: any) {
       console.warn('❌ ERROR LOADING LOCATION REQUESTS:', error?.code, error?.message, error);
+      setLocationLoadError(error?.message || 'Failed to load ward/unit change requests');
       Alert.alert('Error', 'Failed to load ward/unit change requests');
     } finally {
       setLoadingLocationRequests(false);
@@ -76,19 +100,21 @@ export default function AdminScreen() {
       setLoading(false);
       return;
     }
+    setPendingLoadError(null);
     try {
       const q = query(
         collection(db, 'users'),
         where('status', '==', 'pending')
       );
       const snapshot = await getDocs(q);
-      const users = snapshot.docs.map(doc => ({
+      const users = snapshot.docs.map((doc) => ({
         id: doc.id,
-        ...doc.data()
+        ...doc.data(),
       }));
       setPendingUsers(sortNewestFirst(users));
     } catch (error: any) {
       console.warn('❌ ERROR LOADING PENDING USERS:', error?.code, error?.message, error);
+      setPendingLoadError(error?.message || 'Failed to load pending users');
       Alert.alert('Error', 'Failed to load pending users');
     } finally {
       setLoading(false);
@@ -130,44 +156,72 @@ export default function AdminScreen() {
         return;
       }
 
-      // Check if this family already exists
-      const familyQuery = query(
-        collection(db, 'families'),
-        where('familyName', '==', userData.familyName),
-        where('wardId', '==', userData.wardId),
-        where('unitId', '==', userData.unitId)
-      );
+      let familyId = '';
 
-      const familySnapshot = await getDocs(familyQuery);
-
-      let familyId: string;
-
-      if (!familySnapshot.empty) {
-        const existingFamily = familySnapshot.docs[0];
-        familyId = existingFamily.id;
-        console.log('✅ EXISTING FAMILY FOUND:', familyId);
-      } else {
-        const familyRef = await addDoc(
-          collection(db, 'families'),
-          {
-            familyName: userData.familyName,
-            wardId: userData.wardId,
-            wardName: userData.wardName || '',
-            unitId: userData.unitId,
-            unitName: userData.unitName || '',
-            houseName: userData.houseName || '',
-            phone1: userData.phone || '',
-            phone2: '',
-            email: userData.email || '',
-            photoUrl: '',
-            memberCount: 0,
-            churchId: userData.churchId || DEFAULT_CHURCH_ID,
-            createdAt: new Date().toISOString(),
+      if (userData.selectedFamilyId) {
+        try {
+          const selectedFamSnap = await getDoc(doc(db, 'families', userData.selectedFamilyId));
+          if (selectedFamSnap.exists()) {
+            familyId = selectedFamSnap.id;
+            console.log('✅ LINKED TO SELECTED FAMILY:', familyId);
           }
+        } catch (selErr) {
+          console.warn('Selected family lookup failed, falling back to name query:', selErr);
+        }
+      }
+
+      if (!familyId) {
+        // Check if this family already exists
+        const familyQuery = query(
+          collection(db, 'families'),
+          where('familyName', '==', userData.familyName),
+          where('wardId', '==', userData.wardId),
+          where('unitId', '==', userData.unitId)
         );
 
-        familyId = familyRef.id;
-        console.log('✅ NEW FAMILY CREATED:', familyId);
+        const familySnapshot = await getDocs(familyQuery);
+
+        if (!familySnapshot.empty) {
+          const existingFamily = familySnapshot.docs[0];
+          familyId = existingFamily.id;
+          console.log('✅ EXISTING FAMILY FOUND:', familyId);
+        } else {
+          const familyRef = await addDoc(
+            collection(db, 'families'),
+            {
+              familyName: userData.familyName,
+              wardId: userData.wardId,
+              wardName: userData.wardName || '',
+              unitId: userData.unitId,
+              unitName: userData.unitName || '',
+              houseName: userData.houseName || '',
+              phone1: userData.phone || '',
+              phone2: '',
+              email: userData.email || '',
+              photoUrl: '',
+              memberCount: 0,
+              churchId: userData.churchId || DEFAULT_CHURCH_ID,
+              createdAt: new Date().toISOString(),
+            }
+          );
+
+          familyId = familyRef.id;
+          console.log('✅ NEW FAMILY CREATED:', familyId);
+
+          try {
+            await syncSingleFamilyToIndex(familyId, {
+              familyName: userData.familyName,
+              houseName: userData.houseName || '',
+              wardId: userData.wardId,
+              wardName: userData.wardName || '',
+              unitId: userData.unitId,
+              unitName: userData.unitName || '',
+              churchId: userData.churchId || DEFAULT_CHURCH_ID,
+            });
+          } catch (idxErr) {
+            console.warn('familyDirectoryIndex sync skipped:', idxErr);
+          }
+        }
       }
 
       // Add user as family member
@@ -217,13 +271,12 @@ export default function AdminScreen() {
 
       console.log('✅ FAMILY MEMBER COUNT UPDATED:', count);
 
-      setPendingUsers(prev => prev.filter(u => u.id !== userId));
+      setPendingUsers((prev) => prev.filter((u) => u.id !== userId));
 
       Alert.alert(
         'Success',
         `${userData.fullName} has been approved and added to ${userData.familyName}.`
       );
-
     } catch (error) {
       console.log('❌ APPROVAL ERROR:', error);
       Alert.alert(
@@ -249,17 +302,17 @@ export default function AdminScreen() {
             setProcessingUserId(userId);
             try {
               await updateDoc(doc(db, 'users', userId), {
-                status: 'rejected'
+                status: 'rejected',
               });
-              setPendingUsers(prev => prev.filter(u => u.id !== userId));
+              setPendingUsers((prev) => prev.filter((u) => u.id !== userId));
               Alert.alert('Done', 'User rejected');
             } catch (error) {
               Alert.alert('Error', 'Failed to reject user');
             } finally {
               setProcessingUserId(null);
             }
-          }
-        }
+          },
+        },
       ]
     );
   }
@@ -291,6 +344,16 @@ export default function AdminScreen() {
             unitName: requestData.requestedUnitName,
           }
         );
+        try {
+          await syncSingleFamilyToIndex(requestData.familyId, {
+            wardId: requestData.requestedWardId,
+            wardName: requestData.requestedWardName,
+            unitId: requestData.requestedUnitId,
+            unitName: requestData.requestedUnitName,
+          });
+        } catch (idxErr) {
+          console.warn('familyDirectoryIndex update skipped:', idxErr);
+        }
       }
 
       // 2. Update USER if valid ID
@@ -312,15 +375,14 @@ export default function AdminScreen() {
         approvedAt: new Date().toISOString(),
       });
 
-      setLocationRequests(prev =>
-        prev.filter(request => request.id !== requestId)
+      setLocationRequests((prev) =>
+        prev.filter((request) => request.id !== requestId)
       );
 
       Alert.alert(
         'Success',
         `${requestData.familyName} has been moved to ${requestData.requestedWardName} - ${requestData.requestedUnitName}.`
       );
-
     } catch (error) {
       console.log('❌ LOCATION APPROVAL ERROR:', error);
       Alert.alert('Error', 'Failed to approve ward/unit change.');
@@ -350,8 +412,8 @@ export default function AdminScreen() {
                 }
               );
 
-              setLocationRequests(prev =>
-                prev.filter(request => request.id !== requestId)
+              setLocationRequests((prev) =>
+                prev.filter((request) => request.id !== requestId)
               );
 
               Alert.alert('Done', 'Ward/unit change request rejected.');
@@ -380,7 +442,7 @@ export default function AdminScreen() {
   if (checkingAdmin) {
     return (
       <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#1a4c8b" />
+        <ActivityIndicator size="large" color={Theme.colors.accent} />
       </View>
     );
   }
@@ -391,50 +453,52 @@ export default function AdminScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Fixed Single Church Hero Header */}
-      <ImageBackground
-        source={require('../assets/images/header.png')}
-        style={[styles.header, { paddingTop: Math.max(insets.top, 20) + 8 }]}
-        imageStyle={styles.headerImage}
-      >
-        <View style={styles.headerOverlay} pointerEvents="none" />
+      {/* Fixed Compact Church Identity Header */}
+      <ScreenHeader
+        title="Admin Console"
+        subtitle="Marth Mariam Forane Church"
+        leadingElement={
+          <Image
+            source={require('../assets/images/header.png')}
+            style={styles.headerThumb}
+            resizeMode="cover"
+          />
+        }
+        rightAction={
+          <View style={styles.headerActions}>
+            <Pressable
+              onPress={() => router.replace('/(tabs)')}
+              accessibilityRole="button"
+              accessibilityLabel="Go to Home"
+              style={({ pressed }) => [
+                styles.headerIconBtn,
+                pressed && styles.headerIconBtnPressed,
+              ]}
+            >
+              <Ionicons name="home-outline" size={19} color={Theme.colors.textPrimary} />
+            </Pressable>
 
-        {/* Top Navigation Row: Back / Home button, Admin badge, Logout button */}
-        <View style={styles.headerNavRow}>
-          <TouchableOpacity
-            style={styles.navButton}
-            onPress={() => router.replace('/(tabs)')}
-            activeOpacity={0.75}
-          >
-            <Text style={styles.navButtonText}>‹ Home</Text>
-          </TouchableOpacity>
-
-          <View style={styles.adminBadge}>
-            <Text style={styles.adminBadgeText}>Admin Panel</Text>
+            <Pressable
+              onPress={handleLogout}
+              accessibilityRole="button"
+              accessibilityLabel="Log out"
+              style={({ pressed }) => [
+                styles.headerLogoutBtn,
+                pressed && { opacity: 0.75 },
+              ]}
+            >
+              <Ionicons name="log-out-outline" size={19} color={Theme.colors.danger} />
+            </Pressable>
           </View>
+        }
+      />
 
-          <TouchableOpacity
-            style={styles.logoutButton}
-            onPress={handleLogout}
-            activeOpacity={0.75}
-          >
-            <Text style={styles.logoutButtonText}>Logout</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Church Identity */}
-        <View style={styles.churchIdentityWrap}>
-          <Text style={styles.churchTitle}>Marth Mariam Forane Church</Text>
-          <Text style={styles.churchSubtitle}>Thuruthy Parish Administration</Text>
-        </View>
-      </ImageBackground>
-
-      {/* Scrollable Content Below Header */}
+      {/* Scrollable Body */}
       <ScrollView
         style={styles.scrollArea}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom, 20) + 24 }
+          { paddingBottom: Math.max(insets.bottom, Theme.spacing.lg) + 24 },
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -442,263 +506,302 @@ export default function AdminScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor="#3b82f6"
-            colors={['#3b82f6']}
+            tintColor={Theme.colors.accent}
+            colors={[Theme.colors.accent]}
           />
         }
       >
-        {/* Quick Stats */}
+        {/* Quick Overview Strip */}
         <View style={styles.statsRow}>
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>{pendingUsers.length}</Text>
-            <Text style={styles.statLabel}>Pending Requests</Text>
+          <View
+            style={[
+              styles.statCard,
+              pendingUsers.length > 0 && styles.statCardHighlight,
+            ]}
+          >
+            <View style={styles.statTopRow}>
+              <Text style={styles.statNumber}>{pendingUsers.length}</Text>
+              {pendingUsers.length > 0 ? (
+                <View style={styles.statDot} />
+              ) : null}
+            </View>
+            <Text style={styles.statLabel}>Pending Registrations</Text>
           </View>
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>{locationRequests.length}</Text>
-            <Text style={styles.statLabel}>Location Changes</Text>
+
+          <View
+            style={[
+              styles.statCard,
+              locationRequests.length > 0 && styles.statCardHighlight,
+            ]}
+          >
+            <View style={styles.statTopRow}>
+              <Text style={styles.statNumber}>{locationRequests.length}</Text>
+              {locationRequests.length > 0 ? (
+                <View style={styles.statDot} />
+              ) : null}
+            </View>
+            <Text style={styles.statLabel}>Ward / Unit Requests</Text>
           </View>
         </View>
 
-        {/* Admin Actions */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Manage Directory Data</Text>
+        {/* Compact Queue Summary or Active Approval Queues */}
+        {loading || loadingLocationRequests ? (
+          <View style={styles.compactQueueSection}>
+            <GroupedCard style={styles.compactLoadingCard}>
+              <ActivityIndicator size="small" color={Theme.colors.accent} />
+            </GroupedCard>
+          </View>
+        ) : pendingUsers.length === 0 &&
+          locationRequests.length === 0 &&
+          !pendingLoadError &&
+          !locationLoadError ? (
+          <View style={styles.compactQueueSection}>
+            <GroupedCard>
+              <ListRow
+                title="All Caught Up"
+                subtitle="No pending registrations or ward/unit transfer requests"
+                icon="checkmark-circle-outline"
+                iconColor={Theme.colors.success}
+                isLast
+              />
+            </GroupedCard>
+          </View>
+        ) : (
+          <>
+            {(pendingUsers.length > 0 || pendingLoadError) && (
+              <View style={styles.section}>
+                <SectionHeader title="Pending Registrations" count={pendingUsers.length} />
 
-          <TouchableOpacity
-            style={styles.actionCard}
-            onPress={() => router.push('/adminscreens/addward')}
-            activeOpacity={0.75}
-          >
-            <View style={styles.actionIconWrap}>
-              <Text style={styles.actionIcon}>➕</Text>
-            </View>
-            <View style={styles.actionBody}>
-              <Text style={styles.actionText}>Add New Ward</Text>
-              <Text style={styles.actionSub}>Create a new parish ward</Text>
-            </View>
-            <Text style={styles.actionArrow}>›</Text>
-          </TouchableOpacity>
+                {pendingLoadError ? (
+                  <StateMessage
+                    tone="error"
+                    icon="alert-circle-outline"
+                    title="Unable to Load Registrations"
+                    message={pendingLoadError}
+                    actionLabel="Retry"
+                    onAction={fetchPendingUsers}
+                  />
+                ) : (
+                  <View style={styles.cardStack}>
+                    {pendingUsers.map((user) => {
+                      const isProcessing = processingUserId === user.id;
+                      return (
+                        <GroupedCard key={user.id} style={styles.requestCard}>
+                          <Text style={styles.requestTitle}>{user.fullName}</Text>
 
-          <TouchableOpacity
-            style={styles.actionCard}
-            onPress={() => router.push('/adminscreens/addunit')}
-            activeOpacity={0.75}
-          >
-            <View style={styles.actionIconWrap}>
-              <Text style={styles.actionIcon}>➕</Text>
-            </View>
-            <View style={styles.actionBody}>
-              <Text style={styles.actionText}>Add New Unit</Text>
-              <Text style={styles.actionSub}>Add a unit under an existing ward</Text>
-            </View>
-            <Text style={styles.actionArrow}>›</Text>
-          </TouchableOpacity>
+                          <View style={styles.metaList}>
+                            <View style={styles.metaRow}>
+                              <Ionicons name="people-outline" size={15} color={Theme.colors.textSecondary} />
+                              <Text style={styles.metaText}>{user.familyName || 'Not specified'}</Text>
+                            </View>
+                            <View style={styles.metaRow}>
+                              <Ionicons name="location-outline" size={15} color={Theme.colors.textSecondary} />
+                              <Text style={styles.metaText}>
+                                {user.wardName || 'Not specified'} · {user.unitName || 'Not specified'}
+                              </Text>
+                            </View>
+                            <View style={styles.metaRow}>
+                              <Ionicons name="mail-outline" size={15} color={Theme.colors.textSecondary} />
+                              <Text style={styles.metaText}>{user.email}</Text>
+                            </View>
+                            <View style={styles.metaRow}>
+                              <Ionicons name="call-outline" size={15} color={Theme.colors.textSecondary} />
+                              <Text style={[styles.metaText, Theme.typography.tabularNums]}>
+                                {user.phone}
+                              </Text>
+                            </View>
+                          </View>
 
-          <TouchableOpacity
-            style={styles.actionCard}
-            onPress={() => router.push('/adminscreens/addfamily')}
-            activeOpacity={0.75}
-          >
-            <View style={styles.actionIconWrap}>
-              <Text style={styles.actionIcon}>👨‍👩‍👧</Text>
-            </View>
-            <View style={styles.actionBody}>
-              <Text style={styles.actionText}>Add New Family</Text>
-              <Text style={styles.actionSub}>Register a new parish family</Text>
-            </View>
-            <Text style={styles.actionArrow}>›</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.actionCard}
-            onPress={() => router.push('/adminscreens/managedata')}
-            activeOpacity={0.75}
-          >
-            <View style={styles.actionIconWrap}>
-              <Text style={styles.actionIcon}>🗑️</Text>
-            </View>
-            <View style={styles.actionBody}>
-              <Text style={styles.actionText}>Manage / Delete Data</Text>
-              <Text style={styles.actionSub}>Edit or remove wards, units, and families</Text>
-            </View>
-            <Text style={styles.actionArrow}>›</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.actionCard}
-            onPress={() => router.push('/adminscreens/manageofficials')}
-            activeOpacity={0.75}
-          >
-            <View style={styles.actionIconWrap}>
-              <Text style={styles.actionIcon}>👤</Text>
-            </View>
-            <View style={styles.actionBody}>
-              <Text style={styles.actionText}>Manage Church Officials</Text>
-              <Text style={styles.actionSub}>Add or update parish priests and executives</Text>
-            </View>
-            <Text style={styles.actionArrow}>›</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.actionCard}
-            onPress={() => router.push('/adminscreens/managecontacts')}
-            activeOpacity={0.75}
-          >
-            <View style={styles.actionIconWrap}>
-              <Text style={styles.actionIcon}>📞</Text>
-            </View>
-            <View style={styles.actionBody}>
-              <Text style={styles.actionText}>Manage Help Contacts</Text>
-              <Text style={styles.actionSub}>Update support and emergency contacts</Text>
-            </View>
-            <Text style={styles.actionArrow}>›</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Parish Activities & Content Management */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Activities & Notices</Text>
-
-          <TouchableOpacity
-            style={styles.actionCard}
-            onPress={() => router.push('/adminscreens/addannouncement')}
-            activeOpacity={0.75}
-          >
-            <View style={styles.actionIconWrap}>
-              <Text style={styles.actionIcon}>📢</Text>
-            </View>
-            <View style={styles.actionBody}>
-              <Text style={styles.actionText}>Post Announcement</Text>
-              <Text style={styles.actionSub}>General notices and death announcements</Text>
-            </View>
-            <Text style={styles.actionArrow}>›</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.actionCard}
-            onPress={() => router.push('/adminscreens/addevent')}
-            activeOpacity={0.75}
-          >
-            <View style={styles.actionIconWrap}>
-              <Text style={styles.actionIcon}>📅</Text>
-            </View>
-            <View style={styles.actionBody}>
-              <Text style={styles.actionText}>Add Event</Text>
-              <Text style={styles.actionSub}>Schedule parish meetings and celebrations</Text>
-            </View>
-            <Text style={styles.actionArrow}>›</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.actionCard}
-            onPress={() => router.push('/adminscreens/addmasstiming')}
-            activeOpacity={0.75}
-          >
-            <View style={styles.actionIconWrap}>
-              <Text style={styles.actionIcon}>⏰</Text>
-            </View>
-            <View style={styles.actionBody}>
-              <Text style={styles.actionText}>Mass Timings</Text>
-              <Text style={styles.actionSub}>Configure daily and Sunday Holy Mass schedule</Text>
-            </View>
-            <Text style={styles.actionArrow}>›</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Pending Users */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Pending Access Requests</Text>
-
-          {loading ? (
-            <ActivityIndicator size="large" color="#1a4c8b" style={{ marginVertical: 20 }} />
-          ) : pendingUsers.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyText}>No pending requests</Text>
-            </View>
-          ) : (
-            pendingUsers.map((user) => (
-              <View key={user.id} style={styles.userCard}>
-                <Text style={styles.userName}>{user.fullName}</Text>
-                <Text style={styles.userDetail}>📧 {user.email}</Text>
-                <Text style={styles.userDetail}>📞 {user.phone}</Text>
-                <Text style={styles.userDetail}>👨‍👩‍👧 {user.familyName}</Text>
-                <Text style={styles.userDetail}>📍 {user.wardName || 'Not specified'}</Text>
-                <Text style={styles.userDetail}>🏘️ Unit: {user.unitName || 'Not specified'}</Text>
-
-                <View style={styles.actionRow}>
-                  <TouchableOpacity
-                    style={[styles.approveBtn, processingUserId === user.id && { opacity: 0.6 }]}
-                    onPress={() => handleApprove(user.id)}
-                    disabled={processingUserId === user.id}
-                    activeOpacity={0.75}
-                  >
-                    {processingUserId === user.id ? (
-                      <ActivityIndicator size="small" color="white" />
-                    ) : (
-                      <Text style={styles.approveBtnText}>✓ Approve</Text>
-                    )}
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.rejectBtn, processingUserId === user.id && { opacity: 0.6 }]}
-                    onPress={() => handleReject(user.id)}
-                    disabled={processingUserId === user.id}
-                    activeOpacity={0.75}
-                  >
-                    <Text style={styles.rejectBtnText}>✕ Reject</Text>
-                  </TouchableOpacity>
-                </View>
+                          <View style={styles.actionRow}>
+                            <AppButton
+                              label="Approve"
+                              icon="checkmark-outline"
+                              variant="primary"
+                              size="sm"
+                              loading={isProcessing}
+                              disabled={isProcessing}
+                              onPress={() => handleApprove(user.id)}
+                              style={styles.actionButtonFlex}
+                            />
+                            <AppButton
+                              label="Reject"
+                              icon="close-outline"
+                              variant="danger"
+                              size="sm"
+                              disabled={isProcessing}
+                              onPress={() => handleReject(user.id)}
+                              style={styles.actionButtonFlex}
+                            />
+                          </View>
+                        </GroupedCard>
+                      );
+                    })}
+                  </View>
+                )}
               </View>
-            ))
-          )}
+            )}
+
+            {(locationRequests.length > 0 || locationLoadError) && (
+              <View style={styles.section}>
+                <SectionHeader title="Ward & Unit Change Requests" count={locationRequests.length} />
+
+                {locationLoadError ? (
+                  <StateMessage
+                    tone="error"
+                    icon="alert-circle-outline"
+                    title="Unable to Load Location Requests"
+                    message={locationLoadError}
+                    actionLabel="Retry"
+                    onAction={fetchLocationRequests}
+                  />
+                ) : (
+                  <View style={styles.cardStack}>
+                    {locationRequests.map((request) => {
+                      const isProcessing = processingRequestId === request.id;
+                      return (
+                        <GroupedCard key={request.id} style={styles.requestCard}>
+                          <Text style={styles.requestTitle}>{request.familyName}</Text>
+
+                          <View style={styles.locationTransferBox}>
+                            <Text style={styles.locationCurrent} numberOfLines={2}>
+                              {request.currentWardName} — {request.currentUnitName}
+                            </Text>
+                            <Ionicons
+                              name="arrow-forward"
+                              size={16}
+                              color={Theme.colors.accent}
+                              style={styles.transferArrow}
+                            />
+                            <Text style={styles.locationRequested} numberOfLines={2}>
+                              {request.requestedWardName} — {request.requestedUnitName}
+                            </Text>
+                          </View>
+
+                          <View style={styles.actionRow}>
+                            <AppButton
+                              label="Approve"
+                              icon="checkmark-outline"
+                              variant="primary"
+                              size="sm"
+                              loading={isProcessing}
+                              disabled={isProcessing}
+                              onPress={() => handleApproveLocationRequest(request.id)}
+                              style={styles.actionButtonFlex}
+                            />
+                            <AppButton
+                              label="Reject"
+                              icon="close-outline"
+                              variant="danger"
+                              size="sm"
+                              disabled={isProcessing}
+                              onPress={() => handleRejectLocationRequest(request.id)}
+                              style={styles.actionButtonFlex}
+                            />
+                          </View>
+                        </GroupedCard>
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
+            )}
+          </>
+        )}
+
+        {/* Directory Management */}
+        <View style={styles.section}>
+          <SectionHeader title="Directory Management" />
+          <GroupedCard>
+            <ListRow
+              title="Add New Ward"
+              subtitle="Create a new parish ward"
+              icon="add-circle-outline"
+              iconColor={Theme.colors.accent}
+              showChevron
+              onPress={() => router.push('/adminscreens/addward')}
+            />
+            <ListRow
+              title="Add New Unit"
+              subtitle="Add a unit under an existing ward"
+              icon="layers-outline"
+              iconColor={Theme.colors.accent}
+              showChevron
+              onPress={() => router.push('/adminscreens/addunit')}
+            />
+            <ListRow
+              title="Add New Family"
+              subtitle="Register a new parish family"
+              icon="people-outline"
+              iconColor={Theme.colors.textSecondary}
+              showChevron
+              onPress={() => router.push('/adminscreens/addfamily')}
+            />
+            <ListRow
+              title="Manage / Delete Data"
+              subtitle="Edit or remove wards, units, and families"
+              icon="folder-open-outline"
+              iconColor={Theme.colors.textSecondary}
+              showChevron
+              isLast
+              onPress={() => router.push('/adminscreens/managedata')}
+            />
+          </GroupedCard>
         </View>
 
-        {/* Ward / Unit Change Requests */}
+        {/* Parish Team & Contacts */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Ward / Unit Change Requests</Text>
+          <SectionHeader title="Parish Team & Contacts" />
+          <GroupedCard>
+            <ListRow
+              title="Manage Church Officials"
+              subtitle="Add or update parish priests and executives"
+              icon="person-circle-outline"
+              iconColor={Theme.colors.textSecondary}
+              showChevron
+              onPress={() => router.push('/adminscreens/manageofficials')}
+            />
+            <ListRow
+              title="Manage Help Contacts"
+              subtitle="Update support and emergency contacts"
+              icon="call-outline"
+              iconColor={Theme.colors.textSecondary}
+              showChevron
+              isLast
+              onPress={() => router.push('/adminscreens/managecontacts')}
+            />
+          </GroupedCard>
+        </View>
 
-          {loadingLocationRequests ? (
-            <ActivityIndicator size="large" color="#1a4c8b" style={{ marginVertical: 20 }} />
-          ) : locationRequests.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyText}>No ward/unit change requests</Text>
-            </View>
-          ) : (
-            locationRequests.map((request) => (
-              <View key={request.id} style={styles.userCard}>
-                <Text style={styles.userName}>{request.familyName}</Text>
-                <Text style={styles.userDetail}>
-                  📍 Current: {request.currentWardName} — {request.currentUnitName}
-                </Text>
-                <Text style={styles.userDetail}>
-                  🔄 Requested: {request.requestedWardName} — {request.requestedUnitName}
-                </Text>
-
-                <View style={styles.actionRow}>
-                  <TouchableOpacity
-                    style={[styles.approveBtn, processingRequestId === request.id && { opacity: 0.6 }]}
-                    onPress={() => handleApproveLocationRequest(request.id)}
-                    disabled={processingRequestId === request.id}
-                    activeOpacity={0.75}
-                  >
-                    {processingRequestId === request.id ? (
-                      <ActivityIndicator size="small" color="white" />
-                    ) : (
-                      <Text style={styles.approveBtnText}>✓ Approve</Text>
-                    )}
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.rejectBtn, processingRequestId === request.id && { opacity: 0.6 }]}
-                    onPress={() => handleRejectLocationRequest(request.id)}
-                    disabled={processingRequestId === request.id}
-                    activeOpacity={0.75}
-                  >
-                    <Text style={styles.rejectBtnText}>✕ Reject</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            ))
-          )}
+        {/* Church Content */}
+        <View style={styles.section}>
+          <SectionHeader title="Church Content" />
+          <GroupedCard>
+            <ListRow
+              title="Post Announcement"
+              subtitle="General notices and death announcements"
+              icon="megaphone-outline"
+              iconColor={Theme.colors.textSecondary}
+              showChevron
+              onPress={() => router.push('/adminscreens/addannouncement')}
+            />
+            <ListRow
+              title="Add Event"
+              subtitle="Schedule parish meetings and celebrations"
+              icon="calendar-outline"
+              iconColor={Theme.colors.textSecondary}
+              showChevron
+              onPress={() => router.push('/adminscreens/addevent')}
+            />
+            <ListRow
+              title="Mass Timings"
+              subtitle="Configure daily and Sunday Holy Mass schedule"
+              icon="time-outline"
+              iconColor={Theme.colors.textSecondary}
+              showChevron
+              isLast
+              onPress={() => router.push('/adminscreens/addmasstiming')}
+            />
+          </GroupedCard>
         </View>
       </ScrollView>
     </View>
@@ -708,237 +811,164 @@ export default function AdminScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f7fa',
+    backgroundColor: Theme.colors.bg,
   },
   centerContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#eef6ff',
+    backgroundColor: Theme.colors.bg,
   },
-  header: {
-    backgroundColor: '#1a4c8b',
-    paddingBottom: 22,
-    paddingHorizontal: 16,
-    overflow: 'hidden',
-  },
-  headerImage: {
-    resizeMode: 'cover',
-    transform: [{ scale: 1.05 }],
-  },
-  headerOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(10, 25, 50, 0.55)',
-  },
-  headerNavRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  navButton: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
-  },
-  navButtonText: {
-    color: 'white',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  adminBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+  headerThumb: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
+    borderColor: Theme.colors.borderStrong,
   },
-  adminBadgeText: {
-    color: '#e2edff',
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.5,
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Theme.spacing.sm,
   },
-  logoutButton: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-    backgroundColor: 'rgba(220, 53, 69, 0.85)',
-  },
-  logoutButtonText: {
-    color: 'white',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  churchIdentityWrap: {
+  headerIconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: Theme.radius.md,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
   },
-  churchTitle: {
-    color: 'white',
-    fontSize: 22,
-    fontWeight: '800',
-    textAlign: 'center',
-    letterSpacing: 0.3,
+  headerIconBtnPressed: {
+    backgroundColor: Theme.colors.surface,
+    opacity: 0.85,
   },
-  churchSubtitle: {
-    color: '#cce0ff',
-    fontSize: 13,
-    marginTop: 4,
-    textAlign: 'center',
-    letterSpacing: 0.5,
+  headerLogoutBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: Theme.radius.md,
+    backgroundColor: Theme.colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(200, 90, 84, 0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scrollArea: {
     flex: 1,
-    backgroundColor: '#090e1a',
+    backgroundColor: Theme.colors.bg,
   },
   scrollContent: {
-    paddingTop: 12,
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.lg,
   },
   statsRow: {
     flexDirection: 'row',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    gap: 12,
+    gap: Theme.spacing.md,
   },
   statCard: {
-    backgroundColor: '#101a2e',
-    paddingVertical: 16,
-    paddingHorizontal: 14,
-    borderRadius: 14,
     flex: 1,
-    alignItems: 'center',
+    backgroundColor: Theme.colors.surface,
+    borderRadius: Theme.radius.lg,
     borderWidth: 1,
-    borderColor: '#1c2d4c',
+    borderColor: Theme.colors.border,
+    paddingVertical: Theme.spacing.lg,
+    paddingHorizontal: Theme.spacing.lg,
+  },
+  statCardHighlight: {
+    borderColor: 'rgba(212, 154, 74, 0.35)',
+    backgroundColor: 'rgba(212, 154, 74, 0.06)',
+  },
+  statTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   statNumber: {
     fontSize: 28,
-    fontWeight: '800',
-    color: '#f0f4fc',
+    fontWeight: '600',
+    color: Theme.colors.textPrimary,
+    ...Theme.typography.tabularNums,
+  },
+  statDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Theme.colors.warning,
   },
   statLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#94a7c6',
+    ...Theme.typography.caption,
+    color: Theme.colors.textSecondary,
     marginTop: 4,
-    textAlign: 'center',
   },
   section: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
+    marginTop: Theme.spacing.xl,
   },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#f0f4fc',
-    marginBottom: 12,
-    letterSpacing: 0.2,
+  compactQueueSection: {
+    marginTop: Theme.spacing.md,
   },
-  emptyState: {
-    backgroundColor: '#101a2e',
-    padding: 24,
-    borderRadius: 14,
+  compactLoadingCard: {
+    paddingVertical: Theme.spacing.md,
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardStack: {
+    gap: Theme.spacing.md,
+  },
+  requestCard: {
+    padding: Theme.spacing.lg,
+  },
+  requestTitle: {
+    ...Theme.typography.rowTitle,
+    fontWeight: '600',
+    color: Theme.colors.textPrimary,
+    marginBottom: Theme.spacing.sm,
+  },
+  metaList: {
+    gap: 6,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Theme.spacing.sm,
+  },
+  metaText: {
+    ...Theme.typography.caption,
+    color: Theme.colors.textSecondary,
+    flex: 1,
+  },
+  locationTransferBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderRadius: Theme.radius.md,
     borderWidth: 1,
-    borderColor: '#1c2d4c',
+    borderColor: Theme.colors.border,
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.sm,
+    gap: Theme.spacing.sm,
   },
-  emptyText: {
-    color: '#627694',
-    fontSize: 14,
+  locationCurrent: {
+    flex: 1,
+    ...Theme.typography.caption,
+    color: Theme.colors.textSecondary,
   },
-  userCard: {
-    backgroundColor: '#101a2e',
-    padding: 16,
-    borderRadius: 14,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#1c2d4c',
+  transferArrow: {
+    flexShrink: 0,
   },
-  userName: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#f0f4fc',
-    marginBottom: 8,
-  },
-  userDetail: {
-    fontSize: 13,
-    color: '#94a7c6',
-    marginBottom: 4,
+  locationRequested: {
+    flex: 1,
+    ...Theme.typography.caption,
+    fontWeight: '600',
+    color: Theme.colors.textPrimary,
   },
   actionRow: {
     flexDirection: 'row',
-    gap: 10,
-    marginTop: 12,
+    gap: Theme.spacing.sm,
+    marginTop: Theme.spacing.lg,
   },
-  approveBtn: {
+  actionButtonFlex: {
     flex: 1,
-    backgroundColor: '#10b981',
-    paddingVertical: 10,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  approveBtnText: {
-    color: 'white',
-    fontWeight: '700',
-    fontSize: 13,
-  },
-  rejectBtn: {
-    flex: 1,
-    backgroundColor: 'rgba(239, 68, 68, 0.2)',
-    borderWidth: 1,
-    borderColor: '#ef4444',
-    paddingVertical: 10,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  rejectBtnText: {
-    color: '#ef4444',
-    fontWeight: '700',
-    fontSize: 13,
-  },
-  actionCard: {
-    backgroundColor: '#101a2e',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 14,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: '#1c2d4c',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  actionIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
-    backgroundColor: '#16233d',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  actionIcon: {
-    fontSize: 18,
-  },
-  actionBody: {
-    flex: 1,
-  },
-  actionText: {
-    fontSize: 15,
-    color: '#f0f4fc',
-    fontWeight: '700',
-    letterSpacing: 0.2,
-  },
-  actionSub: {
-    fontSize: 12,
-    color: '#94a7c6',
-    marginTop: 2,
-  },
-  actionArrow: {
-    fontSize: 20,
-    color: '#627694',
-    fontWeight: '300',
   },
 });

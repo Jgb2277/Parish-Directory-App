@@ -1,16 +1,15 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router';
 import { onAuthStateChanged } from 'firebase/auth';
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HapticTab } from '@/components/haptic-tab';
-import { IconSymbol } from '@/components/ui/icon-symbol';
-import { Colors } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { Theme } from '@/constants/theme';
 import { auth } from '../../firebaseConfig';
 
 export default function TabLayout() {
-  const colorScheme = useColorScheme();
-  const activeScheme = colorScheme === 'dark' ? 'dark' : 'light';
+  const insets = useSafeAreaInsets();
   const [hasUser, setHasUser] = useState(Boolean(auth.currentUser));
 
   useEffect(() => {
@@ -21,40 +20,70 @@ export default function TabLayout() {
   }, []);
 
   if (!hasUser) {
-    return <View style={{ flex: 1, backgroundColor: '#090e1a' }} />;
+    return <View style={{ flex: 1, backgroundColor: Theme.colors.bg }} />;
   }
+
+  const bottomInset = Math.max(insets.bottom, 8);
 
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: '#3b82f6',
-        tabBarInactiveTintColor: '#64748b',
+        tabBarActiveTintColor: Theme.colors.accent,
+        tabBarInactiveTintColor: '#787670',
+        tabBarLabelStyle: {
+          fontSize: 11,
+          fontWeight: '600',
+          marginTop: 2,
+        },
         tabBarStyle: {
-          backgroundColor: '#0d182b',
-          borderTopColor: '#172a45',
+          backgroundColor: Theme.colors.surfaceSubtle,
+          borderTopColor: Theme.colors.border,
+          borderTopWidth: 1,
+          height: 58 + bottomInset,
+          paddingTop: 6,
+          paddingBottom: bottomInset,
         },
         headerShown: false,
         tabBarButton: HapticTab,
-      }}>
+      }}
+    >
       <Tabs.Screen
         name="index"
         options={{
           title: 'Home',
-          tabBarIcon: ({ color }) => <IconSymbol size={28} name="house.fill" color={color} />,
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'home' : 'home-outline'}
+              size={22}
+              color={typeof color === 'string' ? color : (focused ? Theme.colors.accent : '#787670')}
+            />
+          ),
         }}
       />
       <Tabs.Screen
         name="explore"
         options={{
-          title: 'Explore',
-          tabBarIcon: ({ color }) => <IconSymbol size={28} name="paperplane.fill" color={color} />,
+          title: 'Search',
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'search' : 'search-outline'}
+              size={22}
+              color={typeof color === 'string' ? color : (focused ? Theme.colors.accent : '#787670')}
+            />
+          ),
         }}
       />
       <Tabs.Screen
         name="profile"
         options={{
           title: 'Profile',
-          tabBarIcon: ({ color }) => <IconSymbol size={28} name="person.fill" color={color} />,
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'person' : 'person-outline'}
+              size={22}
+              color={typeof color === 'string' ? color : (focused ? Theme.colors.accent : '#787670')}
+            />
+          ),
         }}
       />
     </Tabs>

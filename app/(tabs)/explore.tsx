@@ -1,296 +1,370 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { collection, getDocs, orderBy, query } from 'firebase/firestore';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, ImageBackground, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DarkThemeColors } from '../../constants/theme';
+import { GroupedCard, ListRow } from '@/components/ui/GroupedCard';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { StateMessage } from '@/components/ui/StateMessage';
+import { Theme } from '@/constants/theme';
 import { db } from '../../firebaseConfig';
+import { normalizeSearchText, searchParishDirectory } from '../../utils/search';
 import { sortFamiliesAlphabetical, sortMembers } from '../../utils/sort';
 
 export default function ExploreScreen() {
-
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
   const [families, setFamilies] = useState<any[]>([]);
   const [members, setMembers] = useState<any[]>([]);
   const [queryText, setQueryText] = useState('');
+  const [focused, setFocused] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [imgLoading, setImgLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-    useEffect(() => {
+  useEffect(() => {
     fetchFamilies();
   }, []);
 
   async function fetchFamilies() {
+    setLoadError(null);
+    setLoading(true);
     try {
-      const q = query(
-        collection(db, 'families'),
-        orderBy('familyName')
-      );
-
-       const snapshot = await getDocs(q);
-
-      const data = snapshot.docs.map(doc => ({
+      const q = query(collection(db, 'families'), orderBy('familyName'));
+      const snapshot = await getDocs(q);
+      const data = snapshot.docs.map((doc) => ({
         id: doc.id,
         ...doc.data(),
       }));
-
       setFamilies(sortFamiliesAlphabetical(data));
 
-         const memberSnapshot = await getDocs(
-      collection(db, 'members')
-         );
-
-         const memberData = memberSnapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data(),
-    }));
-
-    setMembers(sortMembers(memberData));
-
-    } catch (error) {
-      console.log('Error fetching families:', error);
+      const memberSnapshot = await getDocs(collection(db, 'members'));
+      const memberData = memberSnapshot.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data(),
+      }));
+      setMembers(sortMembers(memberData));
+    } catch (error: any) {
+      console.warn('Error fetching families:', error?.code, error?.message, error);
+      setLoadError(error?.message || 'Failed to load parish directory for search.');
     } finally {
       setLoading(false);
     }
   }
-const filteredFamilies = families
-  .map((family) => {
-    const search = queryText.toLowerCase().trim();
 
-    if (!search) return null;
-
-    const familyMatches = family.familyName
-      ?.toLowerCase()
-      .startsWith(search);
-
-    const matchingMembers = members.filter((member) => {
-      return (
-        member.familyId === family.id &&
-        member.fullName?.toLowerCase().startsWith(search)
-      );
-    });
-
-    console.log(
-      'Family:',
-      family.familyName,
-      'ID:',
-      family.id,
-      'Matching members:',
-      matchingMembers.map((m) => m.fullName)
-    );
-
-    if (!familyMatches && matchingMembers.length === 0) {
-      return null;
+  const familiesById = useMemo(() => {
+    const map: Record<string, any> = {};
+    for (const fam of families) {
+      map[fam.id] = fam;
     }
+    return map;
+  }, [families]);
 
-    return {
-      ...family,
-      matchingMembers: matchingMembers,
-    };
-  })
-  .filter((family) => family !== null);
+  const search = normalizeSearchText(queryText);
+
+  const { families: matchingFamilies, members: matchingMembers } = useMemo(
+    () => searchParishDirectory(queryText, families, members),
+    [queryText, families, members]
+  );
 
   return (
     <View style={styles.container}>
+      {/* Lightweight Editorial Top Header */}
+      <View
+        style={[
+          styles.topHeader,
+          { paddingTop: Math.max(insets.top, Theme.spacing.md) + Theme.spacing.sm },
+        ]}
+      >
+        <Text style={styles.topEyebrow}>PARISH DIRECTORY</Text>
+        <Text style={styles.topTitle}>Search</Text>
+      </View>
 
-        {/* Header */}
-        <ImageBackground
-          source={require('../../assets/images/header.png')}
-          style={[styles.header, { paddingTop: insets.top + 16 }]}
-          imageStyle={styles.headerImage}
-          onLoadStart={() => setImgLoading(true)}
-          onLoadEnd={() => setImgLoading(false)}
-        >
-          <View style={styles.headerOverlay} />
-          
-          {imgLoading && (
-            <ActivityIndicator color="#ffffff" style={StyleSheet.absoluteFill as any} />
-          )}
-
-          <Text style={styles.title}>🔍 Search</Text>
-
-          <Text style={styles.subtitle}>Search by family or member name</Text>
-        </ImageBackground>
-
-        {/* Search Box */}
-        <View style={styles.searchContainer}>
+      {/* Search Bar */}
+      <View style={styles.searchContainer}>
+        <View style={[styles.searchBox, focused && styles.searchBoxFocused]}>
+          <Ionicons
+            name="search-outline"
+            size={19}
+            color={focused ? Theme.colors.accent : Theme.colors.textSecondary}
+          />
           <TextInput
             style={styles.searchInput}
-            placeholder="Search family or member name..."
-            placeholderTextColor="#aaa"
+            placeholder="Search family, house, or member name..."
+            placeholderTextColor={Theme.colors.textMuted}
             value={queryText}
             onChangeText={setQueryText}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
             autoCorrect={false}
+            returnKeyType="search"
           />
+          {queryText.length > 0 ? (
+            <Pressable
+              onPress={() => setQueryText('')}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+              style={styles.clearBtn}
+            >
+              <Ionicons name="close-circle" size={19} color={Theme.colors.textSecondary} />
+            </Pressable>
+          ) : null}
         </View>
-
-        {/* Results */}
-          {loading ? (
-
-      <ActivityIndicator
-        size="large"
-        color={DarkThemeColors.primaryLight}
-        style={{ marginTop: 40 }}
-      />
-
-    ) : queryText.length === 0 ? (
-
-      <View style={styles.emptyState}>
-        <Text style={styles.emptyText}>
-          Start typing to search families
-        </Text>
       </View>
 
-    ) : filteredFamilies.length === 0 ? (
-
-      <View style={styles.emptyState}>
-        <Text style={styles.emptyText}>
-          No results found
-        </Text>
-      </View>
-
-    ) : (
-          <FlatList
-  data={filteredFamilies}
-  keyExtractor={(item) => item.id}
-  contentContainerStyle={styles.list}
-  keyboardShouldPersistTaps="handled"
-  renderItem={({ item }) => {
-    console.log(
-      'DISPLAYING:',
-      item.familyName,
-      item.matchingMembers
-    );
-
-    return (
-      <TouchableOpacity
-        style={styles.card}
-        onPress={() =>
-          router.push({
-            pathname: '/familydetail',
-            params: { familyId: item.id, familyName: item.familyName },
-          })
-        }
+      {/* Results */}
+      <ScrollView
+        style={styles.resultsScroll}
+        contentContainerStyle={[
+          styles.resultsContent,
+          { paddingBottom: Math.max(insets.bottom, Theme.spacing.lg) + 20 },
+        ]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
-        <View style={{ flex: 1 }}>
+        {loading ? (
+          <View style={styles.centerLoader}>
+            <ActivityIndicator size="large" color={Theme.colors.accent} />
+          </View>
+        ) : loadError ? (
+          <StateMessage
+            tone="error"
+            icon="alert-circle-outline"
+            title="Unable to Load Directory"
+            message={loadError}
+            actionLabel="Retry"
+            onAction={fetchFamilies}
+          />
+        ) : !search ? (
+          <StateMessage
+            icon="search-outline"
+            title="Search the Parish Directory"
+            message="Enter a family name, house name, or parishioner name to find details quickly."
+          />
+        ) : matchingFamilies.length === 0 && matchingMembers.length === 0 ? (
+          <StateMessage
+            icon="people-outline"
+            title="No Matches Found"
+            message={`No families or members matched "${queryText.trim()}".`}
+          />
+        ) : (
+          <View style={styles.groupsStack}>
+            {matchingFamilies.length > 0 ? (
+              <View>
+                <SectionHeader title="Families" count={matchingFamilies.length} />
+                <GroupedCard>
+                  {matchingFamilies.map((item, index) => {
+                    const initial = item.familyName
+                      ? String(item.familyName).trim().charAt(0).toUpperCase()
+                      : 'F';
+                    const house = String(item.houseName ?? '').trim();
+                    const familyTitle = String(item.familyName ?? '').trim();
+                    const showHouse =
+                      house.length > 0 && house.toLowerCase() !== familyTitle.toLowerCase();
+                    const subtitleParts = [
+                      showHouse ? house : '',
+                      item.wardName,
+                      item.unitName,
+                    ]
+                      .map((part) => String(part ?? '').trim())
+                      .filter(Boolean);
+                    const subtitle =
+                      subtitleParts.length > 0
+                        ? subtitleParts.join(' · ')
+                        : 'Parish Family';
 
-          <Text style={styles.familyName}>
-            {item.familyName}
-          </Text>
+                    return (
+                      <ListRow
+                        key={item.id}
+                        title={item.familyName}
+                        subtitle={subtitle}
+                        showChevron
+                        isLast={index === matchingFamilies.length - 1}
+                        leading={
+                          item.photoUrl ? (
+                            <Image
+                              source={{ uri: item.photoUrl }}
+                              style={styles.avatarImage}
+                            />
+                          ) : (
+                            <View style={styles.avatarFallback}>
+                              <Text style={styles.avatarInitial}>{initial}</Text>
+                            </View>
+                          )
+                        }
+                        onPress={() =>
+                          router.push({
+                            pathname: '/familydetail',
+                            params: { familyId: item.id, familyName: item.familyName },
+                          })
+                        }
+                      />
+                    );
+                  })}
+                </GroupedCard>
+              </View>
+            ) : null}
 
-          {item.matchingMembers &&
-            item.matchingMembers.map((member: any) => (
-              <Text
-                key={member.id}
-                style={styles.memberName}
-              >
-                👤 {member.fullName}
-              </Text>
-            ))}
+            {matchingMembers.length > 0 ? (
+              <View>
+                <SectionHeader title="Members" count={matchingMembers.length} />
+                <GroupedCard>
+                  {matchingMembers.map((member, index) => {
+                    const memberName = member.fullName || member.name || 'Unnamed Member';
+                    const initial = memberName.charAt(0).toUpperCase();
+                    const parentFamily = familiesById[member.familyId ?? ''];
+                    const familyLabel =
+                      String(parentFamily?.familyName ?? '').trim() || 'Parish Family';
+                    const rawRelation = String(
+                      member.relation ?? member.relationship ?? member.role ?? ''
+                    ).trim();
+                    const relationLabel =
+                      rawRelation && !/^other$/i.test(rawRelation) ? rawRelation : '';
+                    const subtitle = relationLabel
+                      ? `${familyLabel} · ${relationLabel}`
+                      : familyLabel;
 
-        </View>
-
-        <Text style={styles.arrow}>›</Text>
-      </TouchableOpacity>
-    );
-  }}
-/>
+                    return (
+                      <ListRow
+                        key={member.id}
+                        title={memberName}
+                        subtitle={subtitle}
+                        showChevron={Boolean(member.familyId)}
+                        isLast={index === matchingMembers.length - 1}
+                        leading={
+                          member.profilePhoto ? (
+                            <Image
+                              source={{ uri: member.profilePhoto }}
+                              style={styles.avatarImage}
+                            />
+                          ) : (
+                            <View style={styles.avatarFallback}>
+                              <Text style={styles.avatarInitial}>{initial}</Text>
+                            </View>
+                          )
+                        }
+                        onPress={
+                          member.familyId
+                            ? () =>
+                                router.push({
+                                  pathname: '/familydetail',
+                                  params: {
+                                    familyId: member.familyId,
+                                    familyName: parentFamily?.familyName || memberName,
+                                  },
+                                })
+                            : undefined
+                        }
+                      />
+                    );
+                  })}
+                </GroupedCard>
+              </View>
+            ) : null}
+          </View>
         )}
-
-      </View>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: DarkThemeColors.background,
+    backgroundColor: Theme.colors.bg,
   },
-  header: {
-    backgroundColor: '#0a1628',
-    paddingBottom: 30,
-    paddingHorizontal: 20,
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    minHeight: 220,
-    overflow: 'hidden',
-    borderBottomWidth: 1,
-    borderBottomColor: DarkThemeColors.surfaceBorder,
+  topHeader: {
+    paddingHorizontal: Theme.spacing.lg,
+    paddingBottom: Theme.spacing.md,
   },
-  headerImage: {
-    resizeMode: 'cover',
-    transform: [{ scale: 1.05 }],
+  topEyebrow: {
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 1.2,
+    color: Theme.colors.accent,
+    marginBottom: 3,
   },
-  headerOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(5, 10, 20, 0.55)',
-  },
-  title: {
-    color: DarkThemeColors.textWhite,
-    fontSize: 22,
-    fontWeight: 'bold',
-    textAlign: 'center',
-  },
-  subtitle: {
-    color: '#93c5fd',
-    fontSize: 13,
-    marginTop: 4,
-    textAlign: 'center',
+  topTitle: {
+    ...Theme.typography.screenTitle,
+    color: Theme.colors.textPrimary,
   },
   searchContainer: {
-    padding: 15,
+    paddingHorizontal: Theme.spacing.lg,
+    paddingBottom: Theme.spacing.md,
+  },
+  searchBox: {
+    height: 48,
+    backgroundColor: Theme.colors.surface,
+    borderRadius: Theme.radius.md,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: Theme.spacing.md,
+    paddingRight: Theme.spacing.xs,
+    gap: Theme.spacing.sm,
+  },
+  searchBoxFocused: {
+    borderColor: Theme.colors.borderStrong,
+    backgroundColor: Theme.colors.surfaceElevated,
   },
   searchInput: {
-    backgroundColor: DarkThemeColors.surface,
-    borderRadius: 12,
-    padding: 14,
-    fontSize: 16,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    color: DarkThemeColors.textPrimary,
-  },
-  emptyState: {
     flex: 1,
+    height: '100%',
+    fontSize: 15,
+    color: Theme.colors.textPrimary,
+  },
+  clearBtn: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
     justifyContent: 'center',
+  },
+  resultsScroll: {
+    flex: 1,
+  },
+  resultsContent: {
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.xs,
+  },
+  centerLoader: {
+    paddingVertical: Theme.spacing.xxl,
     alignItems: 'center',
-    paddingTop: 60,
   },
-  emptyText: {
-    fontSize: 16,
-    color: DarkThemeColors.textMuted,
+  groupsStack: {
+    gap: Theme.spacing.xl,
   },
-  list: {
-    padding: 15,
-    gap: 10,
-  },
-  card: {
-    backgroundColor: DarkThemeColors.surface,
-    padding: 16,
-    borderRadius: 12,
+  avatarImage: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    borderColor: Theme.colors.borderStrong,
+  },
+  avatarFallback: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
     alignItems: 'center',
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
+    justifyContent: 'center',
   },
-  familyName: {
+  avatarInitial: {
     fontSize: 16,
-    fontWeight: 'bold',
-    color: DarkThemeColors.textPrimary,
-  },
-  memberName: {
-    fontSize: 14,
-    color: DarkThemeColors.textSecondary,
-    marginTop: 6,
-  },
-  arrow: {
-    fontSize: 24,
-    color: DarkThemeColors.textMuted,
+    fontWeight: '600',
+    color: Theme.colors.accent,
   },
 });

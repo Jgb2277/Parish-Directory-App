@@ -167,5 +167,17 @@ service cloud.firestore {
       // Only admins of the matching church can approve or reject change requests
       allow update, delete: if isAdmin() && isSameChurch(resource.data);
     }
+
+    // ─── 12. Family Directory Index (Public Non-PII Registration Lookup) ─
+    match /familyDirectoryIndex/{familyId} {
+      // Public read required for unauthenticated family autocomplete on registration.
+      // Stores ONLY non-sensitive directory labels (familyName, houseName, ward/unit IDs & names).
+      allow read: if true;
+
+      allow create, update: if isAdmin() || (
+        isApprovedUser() && getUserData().familyId == familyId
+      );
+      allow delete: if isAdmin();
+    }
   }
 }

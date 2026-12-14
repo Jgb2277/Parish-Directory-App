@@ -1,24 +1,45 @@
-import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { Stack, useRouter } from 'expo-router';
 import { addDoc, collection } from 'firebase/firestore';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppButton } from '../../components/ui/AppButton';
+import { GroupedCard } from '../../components/ui/GroupedCard';
+import { ScreenHeader } from '../../components/ui/ScreenHeader';
+import { SectionHeader } from '../../components/ui/SectionHeader';
 import { DEFAULT_CHURCH_ID } from '../../constants/church';
+import { Theme } from '../../constants/theme';
 import { db } from '../../firebaseConfig';
 
 export default function AddAnnouncementScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
-  const [type, setType] = useState('general');
+  const [type, setType] = useState<'general' | 'death'>('general');
   const [title, setTitle] = useState('');
   const [name, setName] = useState('');
   const [date, setDate] = useState('');
   const [details, setDetails] = useState('');
 
   async function handleAdd() {
-    if (!title || !date || !details) {
+    if (!title.trim() || !date.trim() || !details.trim()) {
       Alert.alert('Error', 'Please fill all required fields');
+      return;
+    }
+
+    if (type === 'death' && !name.trim()) {
+      Alert.alert('Error', 'Please enter the deceased person name');
       return;
     }
 
@@ -26,18 +47,18 @@ export default function AddAnnouncementScreen() {
     try {
       await addDoc(collection(db, 'announcements'), {
         type,
-        title,
-        name: type === 'death' ? name : '',
-        date,
-        details,
+        title: title.trim(),
+        name: type === 'death' ? name.trim() : '',
+        date: date.trim(),
+        details: details.trim(),
         churchId: DEFAULT_CHURCH_ID,
         createdAt: new Date().toISOString(),
       });
 
       Alert.alert('Success', 'Announcement posted successfully', [
-        { text: 'OK', onPress: () => router.back() }
+        { text: 'OK', onPress: () => router.back() },
       ]);
-    } catch (error) {
+    } catch {
       Alert.alert('Error', 'Failed to post announcement');
     } finally {
       setLoading(false);
@@ -45,100 +66,228 @@ export default function AddAnnouncementScreen() {
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-    >
-      <View style={styles.form}>
+    <View style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <ScreenHeader
+        title="Post Announcement"
+        subtitle="Parish notices & death notices"
+        showBack
+      />
 
-        <Text style={styles.label}>Type *</Text>
-        <View style={styles.typeRow}>
-          <TouchableOpacity
-            style={[styles.typeBtn, type === 'general' && styles.typeBtnSelected]}
-            onPress={() => setType('general')}
-          >
-            <Text style={[styles.typeBtnText, type === 'general' && styles.typeBtnTextSelected]}>
-              📢 General
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.typeBtn, type === 'death' && styles.typeBtnSelected]}
-            onPress={() => setType('death')}
-          >
-            <Text style={[styles.typeBtnText, type === 'death' && styles.typeBtnTextSelected]}>
-              ✝️ Death Notice
-            </Text>
-          </TouchableOpacity>
-        </View>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, 20) + 28 },
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <SectionHeader title="Notice Details" />
+          <GroupedCard style={styles.card}>
+            <Text style={styles.label}>Type *</Text>
+            <View style={styles.typeRow}>
+              <Pressable
+                onPress={() => setType('general')}
+                style={({ pressed }) => [
+                  styles.typeBtn,
+                  type === 'general' && styles.typeBtnGeneralSelected,
+                  pressed && styles.pressedOpacity,
+                ]}
+              >
+                <Ionicons
+                  name="notifications-outline"
+                  size={17}
+                  color={
+                    type === 'general'
+                      ? Theme.colors.warning
+                      : Theme.colors.textSecondary
+                  }
+                />
+                <Text
+                  style={[
+                    styles.typeBtnText,
+                    type === 'general' && styles.typeBtnTextGeneralSelected,
+                  ]}
+                >
+                  General
+                </Text>
+              </Pressable>
 
-        <Text style={styles.label}>Title *</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="e.g. Death Announcement"
-          value={title}
-          onChangeText={setTitle}
-        />
+              <Pressable
+                onPress={() => setType('death')}
+                style={({ pressed }) => [
+                  styles.typeBtn,
+                  type === 'death' && styles.typeBtnDeathSelected,
+                  pressed && styles.pressedOpacity,
+                ]}
+              >
+                <Ionicons
+                  name="flower-outline"
+                  size={17}
+                  color={
+                    type === 'death'
+                      ? Theme.colors.accent
+                      : Theme.colors.textSecondary
+                  }
+                />
+                <Text
+                  style={[
+                    styles.typeBtnText,
+                    type === 'death' && styles.typeBtnTextDeathSelected,
+                  ]}
+                >
+                  Death Notice
+                </Text>
+              </Pressable>
+            </View>
 
-        {type === 'death' && (
-          <>
-            <Text style={styles.label}>Deceased Name</Text>
+            <Text style={styles.label}>Title *</Text>
             <TextInput
               style={styles.input}
-              placeholder="Full name of deceased"
-              value={name}
-              onChangeText={setName}
+              placeholder="e.g. Death Announcement"
+              placeholderTextColor={Theme.colors.textMuted}
+              value={title}
+              onChangeText={setTitle}
             />
-          </>
-        )}
 
-        <Text style={styles.label}>Date *</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="e.g. 07 July 2026"
-          value={date}
-          onChangeText={setDate}
-        />
+            {type === 'death' && (
+              <>
+                <Text style={styles.label}>Deceased Name *</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Full name of deceased"
+                  placeholderTextColor={Theme.colors.textMuted}
+                  value={name}
+                  onChangeText={setName}
+                />
+              </>
+            )}
 
-        <Text style={styles.label}>Details *</Text>
-        <TextInput
-          style={[styles.input, styles.textArea]}
-          placeholder="Full announcement details..."
-          value={details}
-          onChangeText={setDetails}
-          multiline
-          numberOfLines={5}
-        />
+            <Text style={styles.label}>Date *</Text>
+            <TextInput
+              style={[styles.input, styles.tabularInput]}
+              placeholder="e.g. 07 July 2026"
+              placeholderTextColor={Theme.colors.textMuted}
+              value={date}
+              onChangeText={setDate}
+            />
 
-        <TouchableOpacity
-          style={styles.saveButton}
-          onPress={handleAdd}
-          disabled={loading}
-        >
-          {loading ? (
-            <ActivityIndicator color="white" />
-          ) : (
-            <Text style={styles.saveText}>Post Announcement</Text>
-          )}
-        </TouchableOpacity>
+            <Text style={styles.label}>Details *</Text>
+            <TextInput
+              style={[styles.input, styles.textArea]}
+              placeholder="Full announcement details..."
+              placeholderTextColor={Theme.colors.textMuted}
+              value={details}
+              onChangeText={setDetails}
+              multiline
+              numberOfLines={5}
+            />
+          </GroupedCard>
 
-      </View>
-    </ScrollView>
+          <View style={styles.submitWrap}>
+            <AppButton
+              label="Post Announcement"
+              icon="send-outline"
+              onPress={handleAdd}
+              loading={loading}
+              disabled={loading}
+              fullWidth
+            />
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#090e1a' },
-  form: { padding: 20 },
-  label: { fontSize: 13, fontWeight: '600', color: '#94a7c6', marginBottom: 6, marginTop: 10 },
-  typeRow: { flexDirection: 'row', gap: 10, marginBottom: 15 },
-  typeBtn: { flex: 1, padding: 12, borderRadius: 12, backgroundColor: '#101a2e', alignItems: 'center', borderWidth: 1.5, borderColor: '#1c2d4c' },
-  typeBtnSelected: { borderColor: '#3b82f6', backgroundColor: 'rgba(59, 130, 246, 0.15)' },
-  typeBtnText: { fontSize: 14, color: '#94a7c6', fontWeight: '600' },
-  typeBtnTextSelected: { color: '#ffffff', fontWeight: 'bold' },
-  input: { backgroundColor: '#101a2e', borderRadius: 12, padding: 14, fontSize: 15, marginBottom: 10, borderWidth: 1, borderColor: '#1c2d4c', color: '#f0f4fc' },
-  textArea: { height: 120, textAlignVertical: 'top' },
-  saveButton: { backgroundColor: '#2b6cb0', padding: 16, borderRadius: 12, alignItems: 'center', marginTop: 15, marginBottom: 30, shadowColor: '#2b6cb0', shadowOpacity: 0.35, shadowRadius: 8, elevation: 4 },
-  saveText: { color: 'white', fontSize: 16, fontWeight: 'bold' },
+  root: {
+    flex: 1,
+    backgroundColor: Theme.colors.bg,
+  },
+  flex: {
+    flex: 1,
+  },
+  content: {
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.md,
+  },
+  card: {
+    padding: Theme.spacing.lg,
+  },
+  label: {
+    color: Theme.colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '500',
+    marginBottom: 6,
+  },
+  typeRow: {
+    flexDirection: 'row',
+    gap: Theme.spacing.sm,
+    marginBottom: Theme.spacing.md,
+  },
+  typeBtn: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: Theme.radius.md,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  typeBtnGeneralSelected: {
+    backgroundColor: Theme.colors.warningSoft,
+    borderColor: Theme.colors.warning,
+  },
+  typeBtnDeathSelected: {
+    backgroundColor: Theme.colors.accentSoft,
+    borderColor: Theme.colors.accent,
+  },
+  typeBtnText: {
+    color: Theme.colors.textSecondary,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  typeBtnTextGeneralSelected: {
+    color: Theme.colors.warning,
+    fontWeight: '600',
+  },
+  typeBtnTextDeathSelected: {
+    color: Theme.colors.accent,
+    fontWeight: '600',
+  },
+  input: {
+    minHeight: 48,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderRadius: Theme.radius.md,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    paddingHorizontal: Theme.spacing.md,
+    color: Theme.colors.textPrimary,
+    fontSize: 15,
+    marginBottom: Theme.spacing.md,
+  },
+  tabularInput: {
+    fontVariant: ['tabular-nums'],
+  },
+  textArea: {
+    minHeight: 112,
+    paddingTop: Theme.spacing.md,
+    textAlignVertical: 'top',
+    marginBottom: 0,
+  },
+  submitWrap: {
+    marginTop: Theme.spacing.xl,
+  },
+  pressedOpacity: {
+    opacity: 0.72,
+  },
 });

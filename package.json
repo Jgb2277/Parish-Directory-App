@@ -9,7 +9,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test": "node --test scripts/security-cases.test.mjs scripts/sort.test.mjs"
+    "test": "node --test scripts/security-cases.test.mjs scripts/sort.test.mjs scripts/search.test.mjs"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",

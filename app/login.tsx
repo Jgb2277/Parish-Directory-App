@@ -1,13 +1,29 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, ImageBackground, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import {
+  Alert,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppButton } from '@/components/ui/AppButton';
+import { Theme } from '@/constants/theme';
 import { auth } from '../firebaseConfig';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [focusedField, setFocusedField] = useState<'email' | 'password' | null>(null);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -30,186 +46,253 @@ export default function LoginScreen() {
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 30 }}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      {/* Header */}
-      <ImageBackground
-        source={require('../assets/images/header.png')}
-        style={[styles.header, { paddingTop: Math.max(insets.top, 20) + 40 }]}
-        imageStyle={styles.headerImage}
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={{
+          paddingTop: Math.max(insets.top, Theme.spacing.md) + Theme.spacing.xs,
+          paddingBottom: Math.max(insets.bottom, Theme.spacing.xl) + 24,
+        }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.headerOverlay} pointerEvents="none" />
-        <Text style={styles.churchName}>Marth Mariam Forane Church</Text>
-        <Text style={styles.location}>Thuruthy</Text>
-      </ImageBackground>
+        {/* Framed Unobstructed Church Photograph */}
+        <View style={styles.photoFrame}>
+          <Image
+            source={require('../assets/images/header.png')}
+            style={styles.photoImage}
+            resizeMode="cover"
+          />
+        </View>
 
-      {/* Login Form */}
-      <View style={styles.form}>
-        <Text style={styles.title}>Welcome Back</Text>
-        <Text style={styles.subtitle}>Sign in to continue to parish directory</Text>
+        {/* Church Identity Below Photograph */}
+        <View style={styles.identitySection}>
+          <Text style={styles.microLabel}>THURUTHY · KOTTAYAM</Text>
+          <Text style={styles.churchName}>Marth Mariam Forane Church</Text>
+          <Text style={styles.churchSubtitle}>Parish Directory & Community</Text>
+        </View>
 
-        <TextInput
-          style={styles.input}
-          placeholder="Email"
-          placeholderTextColor="#627694"
-          value={email}
-          onChangeText={setEmail}
-          keyboardType="email-address"
-          autoCapitalize="none"
-        />
+        <View style={styles.divider} />
 
-        <TextInput
-          style={styles.input}
-          placeholder="Password"
-          placeholderTextColor="#627694"
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-        />
+        {/* Sign In Form */}
+        <View style={styles.form}>
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Email Address</Text>
+            <TextInput
+              style={[
+                styles.input,
+                focusedField === 'email' && styles.inputFocused,
+              ]}
+              placeholder="name@example.com"
+              placeholderTextColor={Theme.colors.textMuted}
+              value={email}
+              onChangeText={setEmail}
+              onFocus={() => setFocusedField('email')}
+              onBlur={() => setFocusedField(null)}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="next"
+            />
+          </View>
 
-        <TouchableOpacity
-          style={[styles.loginButton, loading && styles.loginButtonDisabled]}
-          onPress={handleLogin}
-          disabled={loading}
-          activeOpacity={0.8}
-        >
-          {loading ? (
-            <ActivityIndicator color="white" />
-          ) : (
-            <Text style={styles.loginText}>Sign In</Text>
-          )}
-        </TouchableOpacity>
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Password</Text>
+            <View
+              style={[
+                styles.passwordWrap,
+                focusedField === 'password' && styles.inputFocused,
+              ]}
+            >
+              <TextInput
+                style={styles.passwordInput}
+                placeholder="Enter your password"
+                placeholderTextColor={Theme.colors.textMuted}
+                value={password}
+                onChangeText={setPassword}
+                onFocus={() => setFocusedField('password')}
+                onBlur={() => setFocusedField(null)}
+                secureTextEntry={!showPassword}
+                returnKeyType="done"
+                onSubmitEditing={handleLogin}
+              />
+              <Pressable
+                onPress={() => setShowPassword((prev) => !prev)}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                style={styles.eyeButton}
+              >
+                <Ionicons
+                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                  size={20}
+                  color={Theme.colors.textSecondary}
+                />
+              </Pressable>
+            </View>
+          </View>
 
-        <TouchableOpacity
-          style={styles.registerButton}
-          onPress={() => router.push('/register')}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.registerText}>
-            New parishioner? <Text style={styles.registerTextBold}>Request Access</Text>
-          </Text>
-        </TouchableOpacity>
+          <AppButton
+            label="Sign In"
+            onPress={handleLogin}
+            variant="primary"
+            loading={loading}
+            disabled={loading}
+            fullWidth
+            style={styles.submitButton}
+          />
 
-        <TouchableOpacity
-          style={styles.forgotButton}
-          onPress={() => router.push('/forgotpassword')}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.forgotText}>Forgot Password?</Text>
-        </TouchableOpacity>
-      </View>
-    </ScrollView>
+          <View style={styles.linksContainer}>
+            <Pressable
+              onPress={() => router.push('/forgotpassword')}
+              style={({ pressed }) => [styles.linkRow, pressed && { opacity: 0.7 }]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.forgotText}>Forgot Password?</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push('/register')}
+              style={({ pressed }) => [styles.linkRow, pressed && { opacity: 0.7 }]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.registerText}>
+                New parishioner? <Text style={styles.registerTextAccent}>Request Access</Text>
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: Theme.colors.bg,
+  },
   container: {
     flex: 1,
-    backgroundColor: '#090e1a',
+    backgroundColor: Theme.colors.bg,
   },
-  header: {
-    backgroundColor: '#0d182b',
-    paddingBottom: 35,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 220,
+  photoFrame: {
+    marginHorizontal: 20,
+    marginTop: 12,
+    height: 210,
+    borderRadius: 20,
     overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(244, 241, 234, 0.12)',
+    backgroundColor: Theme.colors.surface,
   },
-  headerImage: {
-    resizeMode: 'cover',
-    transform: [{ scale: 1.05 }],
+  photoImage: {
+    width: '100%',
+    height: '100%',
   },
-  headerOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(5, 10, 20, 0.65)',
+  identitySection: {
+    paddingHorizontal: Theme.spacing.xl,
+    paddingTop: 20,
+  },
+  microLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 1.4,
+    color: Theme.colors.accent,
+    marginBottom: 6,
   },
   churchName: {
-    color: 'white',
-    fontSize: 22,
-    fontWeight: '800',
-    textAlign: 'center',
-    paddingHorizontal: 20,
-    letterSpacing: 0.3,
+    ...Theme.typography.heroTitle,
+    color: Theme.colors.textPrimary,
   },
-  location: {
-    color: '#93c5fd',
-    fontSize: 14,
-    marginTop: 5,
-    letterSpacing: 0.5,
+  churchSubtitle: {
+    ...Theme.typography.body,
+    color: Theme.colors.textSecondary,
+    marginTop: 4,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: Theme.colors.border,
+    marginHorizontal: Theme.spacing.xl,
+    marginVertical: 20,
   },
   form: {
-    padding: 24,
-    marginTop: 8,
+    paddingHorizontal: Theme.spacing.xl,
   },
-  title: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#f0f4fc',
-    marginBottom: 4,
+  fieldGroup: {
+    marginBottom: Theme.spacing.lg,
   },
-  subtitle: {
-    fontSize: 14,
-    color: '#94a7c6',
-    marginBottom: 24,
+  label: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: Theme.colors.textSecondary,
+    marginBottom: 8,
   },
   input: {
-    backgroundColor: '#101a2e',
-    borderRadius: 12,
-    padding: 15,
+    height: 50,
+    backgroundColor: Theme.colors.surface,
+    borderRadius: Theme.radius.md,
+    paddingHorizontal: Theme.spacing.lg,
     fontSize: 15,
-    marginBottom: 14,
+    color: Theme.colors.textPrimary,
     borderWidth: 1,
-    borderColor: '#1c2d4c',
-    color: '#f0f4fc',
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 2,
+    borderColor: Theme.colors.border,
   },
-  loginButton: {
-    backgroundColor: '#2b6cb0',
-    paddingVertical: 16,
-    borderRadius: 12,
+  passwordWrap: {
+    height: 50,
+    backgroundColor: Theme.colors.surface,
+    borderRadius: Theme.radius.md,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 8,
-    shadowColor: '#2b6cb0',
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 4,
+    paddingLeft: Theme.spacing.lg,
+    paddingRight: Theme.spacing.xs,
   },
-  loginButtonDisabled: {
-    opacity: 0.6,
+  passwordInput: {
+    flex: 1,
+    height: '100%',
+    fontSize: 15,
+    color: Theme.colors.textPrimary,
   },
-  loginText: {
-    color: 'white',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  registerButton: {
-    marginTop: 24,
+  eyeButton: {
+    width: 44,
+    height: 44,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  registerText: {
-    color: '#94a7c6',
-    fontSize: 14,
+  inputFocused: {
+    borderColor: Theme.colors.borderStrong,
+    backgroundColor: Theme.colors.surfaceElevated,
   },
-  registerTextBold: {
-    color: '#3b82f6',
-    fontWeight: '700',
+  submitButton: {
+    marginTop: Theme.spacing.sm,
   },
-  forgotButton: {
-    marginTop: 14,
+  linksContainer: {
+    marginTop: Theme.spacing.xl,
     alignItems: 'center',
+    gap: Theme.spacing.xs,
+  },
+  linkRow: {
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: Theme.spacing.md,
   },
   forgotText: {
-    color: '#3b82f6',
     fontSize: 14,
+    fontWeight: '500',
+    color: Theme.colors.textSecondary,
+  },
+  registerText: {
+    fontSize: 14,
+    color: Theme.colors.textSecondary,
+  },
+  registerTextAccent: {
+    color: Theme.colors.accent,
     fontWeight: '600',
   },
 });

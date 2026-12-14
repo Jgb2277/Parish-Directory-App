@@ -1,9 +1,23 @@
-import { useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { addDoc, collection } from 'firebase/firestore';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppButton } from '../../components/ui/AppButton';
+import { GroupedCard } from '../../components/ui/GroupedCard';
+import { ScreenHeader } from '../../components/ui/ScreenHeader';
+import { SectionHeader } from '../../components/ui/SectionHeader';
 import { DEFAULT_CHURCH_ID } from '../../constants/church';
+import { Theme } from '../../constants/theme';
 import { db } from '../../firebaseConfig';
 
 export default function AddEventScreen() {
@@ -35,9 +49,9 @@ export default function AddEventScreen() {
       });
 
       Alert.alert('Success', 'Event added successfully', [
-        { text: 'OK', onPress: () => router.back() }
+        { text: 'OK', onPress: () => router.back() },
       ]);
-    } catch (error) {
+    } catch {
       Alert.alert('Error', 'Failed to add event');
     } finally {
       setLoading(false);
@@ -45,79 +59,147 @@ export default function AddEventScreen() {
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-    >
-      <View style={styles.form}>
+    <View style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <ScreenHeader
+        title="Add Parish Event"
+        subtitle="Schedule a parish gathering"
+        showBack
+      />
 
-        <Text style={styles.label}>Event Title *</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="e.g. Parish Feast Day"
-          value={title}
-          onChangeText={setTitle}
-        />
-
-        <Text style={styles.label}>Date *</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="e.g. 02 July 2026"
-          value={date}
-          onChangeText={setDate}
-        />
-
-        <Text style={styles.label}>Time *</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="e.g. 10:00 AM"
-          value={time}
-          onChangeText={setTime}
-        />
-
-        <Text style={styles.label}>Location *</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="e.g. Church Grounds"
-          value={location}
-          onChangeText={setLocation}
-        />
-
-        <Text style={styles.label}>Description</Text>
-        <TextInput
-          style={[styles.input, styles.textArea]}
-          placeholder="Event details..."
-          value={description}
-          onChangeText={setDescription}
-          multiline
-          numberOfLines={4}
-        />
-
-        <TouchableOpacity
-          style={styles.saveButton}
-          onPress={handleAdd}
-          disabled={loading}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, 20) + 28 },
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          {loading ? (
-            <ActivityIndicator color="white" />
-          ) : (
-            <Text style={styles.saveText}>Add Event</Text>
-          )}
-        </TouchableOpacity>
+          <SectionHeader title="Event Details" />
+          <GroupedCard style={styles.card}>
+            <Text style={styles.label}>Event Title *</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. Parish Feast Day"
+              placeholderTextColor={Theme.colors.textMuted}
+              value={title}
+              onChangeText={setTitle}
+            />
 
-      </View>
-    </ScrollView>
+            <View style={styles.twoColRow}>
+              <View style={styles.twoColItem}>
+                <Text style={styles.label}>Date *</Text>
+                <TextInput
+                  style={[styles.input, styles.tabularInput]}
+                  placeholder="e.g. 02 July 2026"
+                  placeholderTextColor={Theme.colors.textMuted}
+                  value={date}
+                  onChangeText={setDate}
+                />
+              </View>
+              <View style={styles.twoColItem}>
+                <Text style={styles.label}>Time *</Text>
+                <TextInput
+                  style={[styles.input, styles.tabularInput]}
+                  placeholder="e.g. 10:00 AM"
+                  placeholderTextColor={Theme.colors.textMuted}
+                  value={time}
+                  onChangeText={setTime}
+                />
+              </View>
+            </View>
+
+            <Text style={styles.label}>Location *</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. Church Grounds"
+              placeholderTextColor={Theme.colors.textMuted}
+              value={location}
+              onChangeText={setLocation}
+            />
+
+            <Text style={styles.label}>Description</Text>
+            <TextInput
+              style={[styles.input, styles.textArea]}
+              placeholder="Event details..."
+              placeholderTextColor={Theme.colors.textMuted}
+              value={description}
+              onChangeText={setDescription}
+              multiline
+              numberOfLines={4}
+            />
+          </GroupedCard>
+
+          <View style={styles.submitWrap}>
+            <AppButton
+              label="Add Event"
+              icon="calendar-outline"
+              onPress={handleAdd}
+              loading={loading}
+              disabled={loading}
+              fullWidth
+            />
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#090e1a' },
-  form: { padding: 20 },
-  label: { fontSize: 13, fontWeight: '600', color: '#94a7c6', marginBottom: 6, marginTop: 10 },
-  input: { backgroundColor: '#101a2e', borderRadius: 12, padding: 14, fontSize: 15, marginBottom: 10, borderWidth: 1, borderColor: '#1c2d4c', color: '#f0f4fc' },
-  textArea: { height: 100, textAlignVertical: 'top' },
-  saveButton: { backgroundColor: '#2b6cb0', padding: 16, borderRadius: 12, alignItems: 'center', marginTop: 15, marginBottom: 30, shadowColor: '#2b6cb0', shadowOpacity: 0.35, shadowRadius: 8, elevation: 4 },
-  saveText: { color: 'white', fontSize: 16, fontWeight: 'bold' },
+  root: {
+    flex: 1,
+    backgroundColor: Theme.colors.bg,
+  },
+  flex: {
+    flex: 1,
+  },
+  content: {
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.md,
+  },
+  card: {
+    padding: Theme.spacing.lg,
+  },
+  label: {
+    color: Theme.colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '500',
+    marginBottom: 6,
+  },
+  input: {
+    minHeight: 48,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderRadius: Theme.radius.md,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    paddingHorizontal: Theme.spacing.md,
+    color: Theme.colors.textPrimary,
+    fontSize: 15,
+    marginBottom: Theme.spacing.md,
+  },
+  tabularInput: {
+    fontVariant: ['tabular-nums'],
+  },
+  twoColRow: {
+    flexDirection: 'row',
+    gap: Theme.spacing.md,
+  },
+  twoColItem: {
+    flex: 1,
+  },
+  textArea: {
+    minHeight: 100,
+    paddingTop: Theme.spacing.md,
+    textAlignVertical: 'top',
+    marginBottom: 0,
+  },
+  submitWrap: {
+    marginTop: Theme.spacing.xl,
+  },
 });

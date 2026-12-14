@@ -1,11 +1,25 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { onAuthStateChanged } from 'firebase/auth';
 import { collection, getDocs, orderBy, query, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, ImageBackground, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GroupedCard, ListRow } from '@/components/ui/GroupedCard';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { StateMessage } from '@/components/ui/StateMessage';
+import { Theme } from '@/constants/theme';
 import { DEFAULT_CHURCH_ID } from '../../constants/church';
-import { DarkThemeColors } from '../../constants/theme';
 import { auth, db } from '../../firebaseConfig';
 import { useIsAdmin } from '../../hooks/useIsAdmin';
 import { sortByOrderThenName } from '../../utils/sort';
@@ -18,6 +32,41 @@ interface ChurchOfficial {
   photoUrl: string;
   order: number;
 }
+
+const SERVICE_TILES = [
+  {
+    title: 'Directory',
+    subtitle: 'Wards & families',
+    icon: 'people-outline' as const,
+    iconColor: '#C9A75C',
+    iconBg: 'rgba(201, 167, 92, 0.14)',
+    route: '/directory' as const,
+  },
+  {
+    title: 'Mass Timings',
+    subtitle: 'Weekly schedule',
+    icon: 'time-outline' as const,
+    iconColor: '#5EA882',
+    iconBg: 'rgba(94, 168, 130, 0.14)',
+    route: '/masstimings' as const,
+  },
+  {
+    title: 'Events',
+    subtitle: 'Parish calendar',
+    icon: 'calendar-outline' as const,
+    iconColor: '#6B9BD2',
+    iconBg: 'rgba(107, 155, 210, 0.14)',
+    route: '/events' as const,
+  },
+  {
+    title: 'Announcements',
+    subtitle: 'Parish notices',
+    icon: 'notifications-outline' as const,
+    iconColor: '#D99B52',
+    iconBg: 'rgba(217, 155, 82, 0.14)',
+    route: '/announcements' as const,
+  },
+];
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -53,9 +102,9 @@ export default function HomeScreen() {
         orderBy('order')
       );
       const snapshot = await getDocs(q);
-      const data = snapshot.docs.map(d => ({
+      const data = snapshot.docs.map((d) => ({
         id: d.id,
-        ...d.data()
+        ...d.data(),
       })) as ChurchOfficial[];
       setOfficials(sortByOrderThenName(data));
     } catch (error: any) {
@@ -78,181 +127,189 @@ export default function HomeScreen() {
       if (supported) {
         await Linking.openURL(url);
       } else {
-        Alert.alert('Phone Call', `Direct phone dialer is unavailable on this device.\n\nPhone: ${phone}`);
+        Alert.alert(
+          'Phone Call',
+          `Direct phone dialer is unavailable on this device.\n\nPhone: ${phone}`
+        );
       }
     } catch {
       Alert.alert('Phone Call', `Unable to make phone call to ${phone}`);
     }
   }
 
-  function renderOfficial({ item }: { item: ChurchOfficial }) {
-    return (
-      <View style={styles.officialCard}>
-        {item.photoUrl ? (
-          <Image source={{ uri: item.photoUrl }} style={styles.officialPhoto} />
-        ) : (
-          <View style={styles.officialAvatar}>
-            <Text style={styles.officialAvatarText}>
-              {item.name.charAt(0).toUpperCase()}
-            </Text>
-          </View>
-        )}
-        <Text style={styles.officialName} numberOfLines={2}>{item.name}</Text>
-        <Text style={styles.officialDesignation} numberOfLines={1}>{item.designation}</Text>
-        <TouchableOpacity
-          style={styles.officialPhone}
-          onPress={() => callPhone(item.phone)}
-        >
-          <Text style={styles.officialPhoneText}>📞 {item.phone}</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
-
-  const [imgLoading, setImgLoading] = useState(true);
-
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(insets.top, Theme.spacing.md) + Theme.spacing.sm,
+          paddingBottom: Math.max(insets.bottom, Theme.spacing.lg) + 20,
+        },
+      ]}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
     >
-
-      {/* Church Header */}
-      <ImageBackground
-        source={require('../../assets/images/header.png')}
-        style={[styles.header, { paddingTop: Math.max(insets.top, 20) + 24 }]}
-        imageStyle={styles.headerImage}
-        onLoadStart={() => setImgLoading(true)}
-        onLoadEnd={() => setImgLoading(false)}
-      >
-        <View style={styles.headerOverlay} pointerEvents="none" />
-        {imgLoading && <ActivityIndicator color="#ffffff" style={StyleSheet.absoluteFill as any} />}
-        <Text style={styles.churchName}>Marth Mariam Forane Church</Text>
-        <Text style={styles.location}>Thuruthy</Text>
-      </ImageBackground>
-
-      {/* Menu Buttons */}
-      <View style={styles.menu}>
-
-        <TouchableOpacity
-          style={styles.card}
-          onPress={() => router.push('/directory')}
-          activeOpacity={0.75}
-        >
-          <View style={styles.cardIconWrap}>
-            <Text style={styles.cardIcon}>📖</Text>
-          </View>
-          <View style={styles.cardBody}>
-            <Text style={styles.cardTitle}>Parish Directory</Text>
-            <Text style={styles.cardSub}>Browse wards, units & families</Text>
-          </View>
-          <Text style={styles.cardArrow}>›</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.card}
-          onPress={() => router.push('/masstimings')}
-          activeOpacity={0.75}
-        >
-          <View style={styles.cardIconWrap}>
-            <Text style={styles.cardIcon}>⛪</Text>
-          </View>
-          <View style={styles.cardBody}>
-            <Text style={styles.cardTitle}>Mass Timings</Text>
-            <Text style={styles.cardSub}>Daily & weekly schedule</Text>
-          </View>
-          <Text style={styles.cardArrow}>›</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.card}
-          onPress={() => router.push('/events')}
-          activeOpacity={0.75}
-        >
-          <View style={styles.cardIconWrap}>
-            <Text style={styles.cardIcon}>📅</Text>
-          </View>
-          <View style={styles.cardBody}>
-            <Text style={styles.cardTitle}>Events</Text>
-            <Text style={styles.cardSub}>Upcoming parish events</Text>
-          </View>
-          <Text style={styles.cardArrow}>›</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.card}
-          onPress={() => router.push('/announcements')}
-          activeOpacity={0.75}
-        >
-          <View style={styles.cardIconWrap}>
-            <Text style={styles.cardIcon}>🔔</Text>
-          </View>
-          <View style={styles.cardBody}>
-            <Text style={styles.cardTitle}>Announcements</Text>
-            <Text style={styles.cardSub}>Notices & death announcements</Text>
-          </View>
-          <Text style={styles.cardArrow}>›</Text>
-        </TouchableOpacity>
-
-        {/* Only show Admin Panel to admin */}
-        {isAdmin && (
-          <TouchableOpacity
-            style={[styles.card, styles.adminCard]}
-            onPress={() => router.push('/admin')}
-            activeOpacity={0.75}
-          >
-            <View style={[styles.cardIconWrap, styles.adminIconWrap]}>
-              <Text style={styles.cardIcon}>⚙️</Text>
-            </View>
-            <View style={styles.cardBody}>
-              <Text style={[styles.cardTitle, styles.adminText]}>Admin Panel</Text>
-              <Text style={[styles.cardSub, styles.adminSubText]}>Manage parish data</Text>
-            </View>
-            <Text style={[styles.cardArrow, styles.adminText]}>›</Text>
-          </TouchableOpacity>
-        )}
-
+      {/* Lightweight Parish Identity Header */}
+      <View style={styles.topHeader}>
+        <Text style={styles.topEyebrow}>PARISH HOME</Text>
+        <Text style={styles.topTitle}>Marth Mariam Forane Church</Text>
       </View>
 
-      {/* Church Officials Section */}
-      <View style={styles.officialsSection}>
-        <View style={styles.officialsSectionHeader}>
-          <Text style={styles.officialsSectionTitle}>Church Officials</Text>
-          {isAdmin && (
-            <TouchableOpacity
-              onPress={() => router.push('/adminscreens/manageofficials')}
+      {/* Unobstructed Editorial Church Card */}
+      <View style={styles.churchCard}>
+        <Image
+          source={require('../../assets/images/header.png')}
+          style={styles.churchCardPhoto}
+          resizeMode="cover"
+        />
+        <View style={styles.churchCardFooter}>
+          <View style={styles.churchCardMeta}>
+            <Text style={styles.churchCardLocation}>Thuruthy, Kottayam</Text>
+            <Text style={styles.churchCardRite}>Syro-Malabar Catholic Parish</Text>
+          </View>
+          <View style={styles.locationBadge}>
+            <Ionicons name="location-outline" size={18} color={Theme.colors.accent} />
+          </View>
+        </View>
+      </View>
+
+      {/* Parish Services */}
+      <View style={styles.section}>
+        <SectionHeader title="Parish Services" />
+
+        <View style={styles.grid}>
+          {SERVICE_TILES.map((tile) => (
+            <Pressable
+              key={tile.route}
+              onPress={() => router.push(tile.route)}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.tileCard,
+                pressed && styles.tileCardPressed,
+              ]}
             >
-              <Text style={styles.editOfficialsBtn}>✏️ Edit</Text>
-            </TouchableOpacity>
-          )}
+              <View style={styles.tileTopRow}>
+                <View style={[styles.tileIconWell, { backgroundColor: tile.iconBg }]}>
+                  <Ionicons name={tile.icon} size={20} color={tile.iconColor} />
+                </View>
+                <Ionicons name="chevron-forward" size={15} color={Theme.colors.textMuted} />
+              </View>
+              <View>
+                <Text style={styles.tileTitle} numberOfLines={1}>
+                  {tile.title}
+                </Text>
+                <Text style={styles.tileSubtitle} numberOfLines={1}>
+                  {tile.subtitle}
+                </Text>
+              </View>
+            </Pressable>
+          ))}
         </View>
 
-        {officialsLoading ? (
-          <ActivityIndicator color={DarkThemeColors.primaryLight} style={{ marginTop: 10 }} />
-        ) : loadError ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>⚠️ {loadError}</Text>
-            <TouchableOpacity style={styles.retryBtn} onPress={fetchOfficials}>
-              <Text style={styles.retryBtnText}>Retry</Text>
-            </TouchableOpacity>
-          </View>
-        ) : officials.length === 0 ? (
-          <Text style={styles.noOfficialsText}>No officials added yet</Text>
-        ) : (
-          <FlatList
-            data={officials}
-            renderItem={renderOfficial}
-            keyExtractor={(item) => item.id}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.officialsList}
-            scrollEnabled={true}
+        <GroupedCard style={styles.helpRowCard}>
+          <ListRow
+            title="Need Help & Parish Office"
+            subtitle="Emergency & parish contacts"
+            icon="help-buoy-outline"
+            iconColor={Theme.colors.textSecondary}
+            showChevron
+            isLast
+            onPress={() => router.push('/help')}
           />
-        )}
+        </GroupedCard>
       </View>
 
+      {/* Admin Console (Admins Only) */}
+      {isAdmin ? (
+        <View style={styles.section}>
+          <GroupedCard>
+            <ListRow
+              title="Admin Console"
+              subtitle="Manage directory, requests & content"
+              icon="shield-checkmark-outline"
+              iconColor={Theme.colors.accent}
+              badgeText="Admin"
+              badgeTone="accent"
+              showChevron
+              isLast
+              onPress={() => router.push('/admin')}
+            />
+          </GroupedCard>
+        </View>
+      ) : null}
+
+      {/* Parish Officials */}
+      <View style={styles.section}>
+        <SectionHeader
+          title="Parish Officials"
+          count={officials.length}
+          rightLabel={isAdmin ? 'Manage' : undefined}
+          onRightPress={
+            isAdmin ? () => router.push('/adminscreens/manageofficials') : undefined
+          }
+        />
+
+        {officialsLoading ? (
+          <GroupedCard style={styles.loadingCard}>
+            <ActivityIndicator size="small" color={Theme.colors.accent} />
+          </GroupedCard>
+        ) : loadError ? (
+          <StateMessage
+            tone="error"
+            icon="alert-circle-outline"
+            title="Unable to Load Officials"
+            message={loadError}
+            actionLabel="Retry"
+            onAction={fetchOfficials}
+          />
+        ) : officials.length === 0 ? (
+          <StateMessage
+            icon="people-outline"
+            title="No Officials Listed"
+            message="Parish priests and office bearers will appear here once added."
+          />
+        ) : (
+          <GroupedCard>
+            {officials.map((official, index) => (
+              <ListRow
+                key={official.id}
+                title={official.name}
+                subtitle={official.designation}
+                isLast={index === officials.length - 1}
+                leading={
+                  official.photoUrl ? (
+                    <Image
+                      source={{ uri: official.photoUrl }}
+                      style={styles.officialPhoto}
+                    />
+                  ) : (
+                    <View style={styles.officialAvatar}>
+                      <Text style={styles.officialAvatarText}>
+                        {official.name ? official.name.charAt(0).toUpperCase() : '?'}
+                      </Text>
+                    </View>
+                  )
+                }
+                trailing={
+                  <Pressable
+                    onPress={() => callPhone(official.phone)}
+                    hitSlop={4}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Call ${official.name}`}
+                    style={({ pressed }) => [
+                      styles.callButton,
+                      pressed && styles.callButtonPressed,
+                    ]}
+                  >
+                    <Ionicons name="call-outline" size={18} color={Theme.colors.accent} />
+                  </Pressable>
+                }
+              />
+            ))}
+          </GroupedCard>
+        )}
+      </View>
     </ScrollView>
   );
 }
@@ -260,231 +317,154 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: DarkThemeColors.background,
+    backgroundColor: Theme.colors.bg,
   },
-  header: {
-    backgroundColor: '#0a1628',
-    paddingBottom: 30,
-    paddingHorizontal: 20,
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    minHeight: 220,
-    overflow: 'hidden',
+  content: {
+    paddingHorizontal: Theme.spacing.lg,
   },
-  headerImage: {
-    resizeMode: 'cover',
-    transform: [{ scale: 1.05 }],
+  topHeader: {
+    marginBottom: Theme.spacing.md,
+    paddingHorizontal: 2,
   },
-  headerOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(5, 10, 20, 0.55)',
-  },
-  churchName: {
-    color: DarkThemeColors.textWhite,
-    fontSize: 24,
-    fontWeight: '800',
-    textAlign: 'center',
-    letterSpacing: 0.5,
-  },
-  location: {
-    color: '#93c5fd',
-    fontSize: 15,
-    marginTop: 6,
-    letterSpacing: 1,
-  },
-  menu: {
-    padding: 16,
-    gap: 10,
-  },
-  card: {
-    backgroundColor: DarkThemeColors.surface,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    shadowColor: '#000000',
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  cardIconWrap: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
-    backgroundColor: DarkThemeColors.surfaceElevated,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  adminIconWrap: {
-    backgroundColor: 'rgba(212, 175, 55, 0.18)',
-    borderColor: 'rgba(212, 175, 55, 0.3)',
-  },
-  cardIcon: {
-    fontSize: 20,
-  },
-  cardBody: {
-    flex: 1,
-  },
-  cardTitle: {
-    fontSize: 15,
-    color: DarkThemeColors.textPrimary,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-  },
-  cardSub: {
-    fontSize: 12,
-    color: DarkThemeColors.textSecondary,
-    marginTop: 2,
-  },
-  cardArrow: {
-    fontSize: 22,
-    color: DarkThemeColors.textMuted,
-    fontWeight: '300',
-  },
-  // Legacy — kept for admin card text compat
-  cardText: {
-    fontSize: 16,
-    color: DarkThemeColors.textPrimary,
+  topEyebrow: {
+    fontSize: 11,
     fontWeight: '600',
-    letterSpacing: 0.3,
-  },
-  adminCard: {
-    backgroundColor: DarkThemeColors.surfaceElevated,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.primary,
-  },
-  adminText: {
-    color: DarkThemeColors.textWhite,
-  },
-  adminSubText: {
-    color: '#93c5fd',
-  },
-  officialsSection: {
-    marginHorizontal: 16,
-    marginTop: 8,
-    marginBottom: 30,
-  },
-  officialsSectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  officialsSectionTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: DarkThemeColors.textPrimary,
-    letterSpacing: 0.3,
-  },
-  editOfficialsBtn: {
-    fontSize: 14,
-    color: DarkThemeColors.primaryLight,
-    fontWeight: '600',
-  },
-  officialsList: {
-    paddingRight: 10,
-    gap: 12,
-  },
-  officialCard: {
-    backgroundColor: DarkThemeColors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    padding: 16,
-    width: 150,
-    alignItems: 'center',
-    shadowColor: '#000000',
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 4,
-  },
-  officialPhoto: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    marginBottom: 10,
-    borderWidth: 2,
-    borderColor: DarkThemeColors.primaryLight,
-  },
-  officialAvatar: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: DarkThemeColors.surfaceElevated,
-    borderWidth: 1,
-    borderColor: DarkThemeColors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  officialAvatarText: {
-    color: DarkThemeColors.textWhite,
-    fontSize: 28,
-    fontWeight: 'bold',
-  },
-  officialName: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: DarkThemeColors.textPrimary,
-    textAlign: 'center',
+    letterSpacing: 1.2,
+    color: Theme.colors.accent,
     marginBottom: 3,
   },
-  officialDesignation: {
-    fontSize: 11,
-    color: DarkThemeColors.textSecondary,
-    textAlign: 'center',
-    marginBottom: 8,
+  topTitle: {
+    ...Theme.typography.screenTitle,
+    color: Theme.colors.textPrimary,
   },
-  officialPhone: {
-    backgroundColor: DarkThemeColors.surfaceElevated,
+  churchCard: {
+    backgroundColor: Theme.colors.surface,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: DarkThemeColors.surfaceBorder,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 8,
+    borderColor: Theme.colors.border,
+    overflow: 'hidden',
   },
-  officialPhoneText: {
-    fontSize: 11,
-    color: DarkThemeColors.primaryLight,
-    fontWeight: '600',
+  churchCardPhoto: {
+    width: '100%',
+    height: 185,
   },
-  noOfficialsText: {
-    color: DarkThemeColors.textMuted,
-    fontSize: 14,
-  },
-  errorBox: {
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    borderWidth: 1,
-    borderColor: '#ef4444',
+  churchCardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderTopWidth: 1,
+    borderTopColor: Theme.colors.border,
+    gap: Theme.spacing.md,
   },
-  errorText: {
-    color: '#fca5a5',
-    fontSize: 13,
+  churchCardMeta: {
     flex: 1,
   },
-  retryBtn: {
-    backgroundColor: '#ef4444',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
+  churchCardLocation: {
+    fontSize: 15,
+    fontWeight: '500',
+    color: Theme.colors.textPrimary,
   },
-  retryBtnText: {
-    color: 'white',
-    fontWeight: '700',
-    fontSize: 12,
+  churchCardRite: {
+    ...Theme.typography.caption,
+    color: Theme.colors.textSecondary,
+    marginTop: 2,
+  },
+  locationBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Theme.colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  section: {
+    marginTop: Theme.spacing.xl,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Theme.spacing.md,
+  },
+  tileCard: {
+    width: '48%',
+    flexGrow: 1,
+    backgroundColor: Theme.colors.surface,
+    borderRadius: Theme.radius.lg,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    padding: Theme.spacing.lg,
+    minHeight: 116,
+    justifyContent: 'space-between',
+  },
+  tileCardPressed: {
+    backgroundColor: Theme.colors.surfaceElevated,
+  },
+  tileTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    marginBottom: Theme.spacing.md,
+  },
+  tileIconWell: {
+    width: 38,
+    height: 38,
+    borderRadius: Theme.radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tileTitle: {
+    ...Theme.typography.rowTitle,
+    color: Theme.colors.textPrimary,
+  },
+  tileSubtitle: {
+    ...Theme.typography.caption,
+    color: Theme.colors.textSecondary,
+    marginTop: 2,
+  },
+  helpRowCard: {
+    marginTop: Theme.spacing.md,
+  },
+  loadingCard: {
+    paddingVertical: Theme.spacing.xl,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  officialPhoto: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 1,
+    borderColor: Theme.colors.borderStrong,
+  },
+  officialAvatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Theme.colors.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  officialAvatarText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: Theme.colors.accent,
+  },
+  callButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  callButtonPressed: {
+    backgroundColor: Theme.colors.accentSoft,
+    borderColor: Theme.colors.accent,
   },
 });

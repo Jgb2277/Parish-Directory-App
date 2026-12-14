@@ -4,49 +4,22 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router/react-naviga
 import { StatusBar } from 'expo-status-bar';
 import { onAuthStateChanged } from 'firebase/auth';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ImageBackground, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import 'react-native-reanimated';
+import { Theme } from '../constants/theme';
 import { auth } from '../firebaseConfig';
-
-function ChurchHeaderBackground() {
-  return (
-    <ImageBackground
-      source={require('../assets/images/header.png')}
-      style={styles.headerBackground}
-      imageStyle={styles.headerBackgroundImage}
-      resizeMode="cover"
-    >
-      <View style={styles.headerOverlay} pointerEvents="none" />
-    </ImageBackground>
-  );
-}
-
-const styles = StyleSheet.create({
-  headerBackground: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  headerBackgroundImage: {
-    resizeMode: 'cover',
-    transform: [{ scale: 1.05 }],
-  },
-  headerOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.28)',
-  },
-});
 
 const commonHeaderOptions = {
   headerBackButtonDisplayMode: 'minimal' as const,
   headerTransparent: true,
-  headerTintColor: 'white',
+  headerTintColor: Theme.colors.textPrimary,
   headerShadowVisible: false,
 };
 
 const solidAdminHeaderOptions = {
   headerBackButtonDisplayMode: 'minimal' as const,
-  headerStyle: { backgroundColor: '#0d182b' },
-  headerTintColor: '#ffffff',
+  headerStyle: { backgroundColor: Theme.colors.surfaceSubtle },
+  headerTintColor: Theme.colors.textPrimary,
   headerShadowVisible: false,
 };
 
@@ -173,7 +146,7 @@ export default function RootLayout() {
   if (loading) {
     return (
       <View style={gateStyles.loadingScreen}>
-        <ActivityIndicator size="large" color="#3b82f6" />
+        <ActivityIndicator size="large" color={Theme.colors.accent} />
         <StatusBar style="light" />
       </View>
     );
@@ -282,7 +255,7 @@ export default function RootLayout() {
       </Stack>
       {!routeReady && (
         <View style={gateStyles.overlayScreen}>
-          <ActivityIndicator size="large" color="#3b82f6" />
+          <ActivityIndicator size="large" color={Theme.colors.accent} />
         </View>
       )}
       <StatusBar style="light" />
@@ -293,13 +266,13 @@ export default function RootLayout() {
 const gateStyles = StyleSheet.create({
   loadingScreen: {
     flex: 1,
-    backgroundColor: '#090e1a',
+    backgroundColor: Theme.colors.bg,
     justifyContent: 'center',
     alignItems: 'center',
   },
   overlayScreen: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: '#090e1a',
+    backgroundColor: Theme.colors.bg,
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 999,

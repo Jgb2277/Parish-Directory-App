@@ -1,9 +1,27 @@
-import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { Stack, useRouter } from 'expo-router';
 import { addDoc, collection, getDocs, query, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppButton } from '../../components/ui/AppButton';
+import { GroupedCard } from '../../components/ui/GroupedCard';
+import { ScreenHeader } from '../../components/ui/ScreenHeader';
+import { SectionHeader } from '../../components/ui/SectionHeader';
+import { StateMessage } from '../../components/ui/StateMessage';
 import { DEFAULT_CHURCH_ID } from '../../constants/church';
+import { Theme } from '../../constants/theme';
 import { db } from '../../firebaseConfig';
 import { sortWards } from '../../utils/sort';
 
@@ -27,9 +45,9 @@ export default function AddUnitScreen() {
     setLoadingWards(true);
     try {
       const snapshot = await getDocs(collection(db, 'wards'));
-      const data = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
+      const data = snapshot.docs.map(d => ({
+        id: d.id,
+        ...d.data(),
       }));
       setWards(sortWards(data));
     } catch (error: any) {
@@ -46,7 +64,10 @@ export default function AddUnitScreen() {
   async function handleAddUnit() {
     const unitNumber = parseInt(unitNumberText, 10);
     if (isNaN(unitNumber) || unitNumber < 1 || !selectedWardId) {
-      Alert.alert('Error', 'Please enter a valid unit number (1 or higher) and select a ward');
+      Alert.alert(
+        'Error',
+        'Please enter a valid unit number (1 or higher) and select a ward'
+      );
       return;
     }
 
@@ -69,7 +90,10 @@ export default function AddUnitScreen() {
       });
 
       if (alreadyExists) {
-        Alert.alert('Already Exists', `${formattedUnitName} already exists in ${selectedWardName}.`);
+        Alert.alert(
+          'Already Exists',
+          `${formattedUnitName} already exists in ${selectedWardName}.`
+        );
         return;
       }
 
@@ -83,225 +107,239 @@ export default function AddUnitScreen() {
       });
 
       Alert.alert('Success', `${formattedUnitName} added successfully`, [
-        { text: 'OK', onPress: () => router.back() }
+        { text: 'OK', onPress: () => router.back() },
       ]);
     } catch (error) {
-      console.warn('❌ Error adding unit:', error);
-      Alert.alert('Error', error instanceof Error ? error.message : 'Failed to add unit');
+      console.warn('Error adding unit:', error);
+      Alert.alert(
+        'Error',
+        error instanceof Error ? error.message : 'Failed to add unit'
+      );
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-    >
-      <View style={styles.form}>
+    <View style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <ScreenHeader
+        title="Add New Unit"
+        subtitle="Add a unit under a ward"
+        showBack
+      />
 
-        <Text style={styles.label}>Unit Number *</Text>
-        <View style={styles.prefixInputRow}>
-          <View style={styles.prefixBox}>
-            <Text style={styles.prefixText}>Unit</Text>
-          </View>
-          <TextInput
-            style={styles.numberInput}
-            placeholder="e.g. 1"
-            placeholderTextColor="#627694"
-            keyboardType="number-pad"
-            maxLength={3}
-            value={unitNumberText}
-            onChangeText={(text) => setUnitNumberText(text.replace(/[^0-9]/g, ''))}
-          />
-        </View>
-        {hasValidNumber && (
-          <Text style={styles.previewCaption}>Will be saved as: Unit {parsedNumber}</Text>
-        )}
-
-        <Text style={styles.label}>Select Ward *</Text>
-        {loadingWards ? (
-          <ActivityIndicator size="small" color="#3b82f6" style={{ marginVertical: 16 }} />
-        ) : loadError ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>⚠️ {loadError}</Text>
-            <TouchableOpacity style={styles.retryBtn} onPress={fetchWards}>
-              <Text style={styles.retryBtnText}>Retry</Text>
-            </TouchableOpacity>
-          </View>
-        ) : wards.length === 0 ? (
-          <Text style={styles.noWards}>No wards found. Please create a ward first.</Text>
-        ) : (
-          <View style={styles.wardsContainer}>
-            {wards.map((ward) => (
-              <TouchableOpacity
-                key={ward.id}
-                style={[
-                  styles.wardOption,
-                  selectedWardId === ward.id && styles.wardOptionSelected
-                ]}
-                onPress={() => {
-                  setSelectedWardId(ward.id);
-                  setSelectedWardName(ward.name);
-                }}
-                activeOpacity={0.7}
-              >
-                <Text style={[
-                  styles.wardOptionText,
-                  selectedWardId === ward.id && styles.wardOptionTextSelected
-                ]}>
-                  {ward.name}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
-
-        <TouchableOpacity
-          style={[styles.saveButton, (loading || !hasValidNumber || !selectedWardId) && styles.saveButtonDisabled]}
-          onPress={handleAddUnit}
-          disabled={loading}
-          activeOpacity={0.8}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, 20) + 24 },
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          {loading ? (
-            <ActivityIndicator color="white" />
-          ) : (
-            <Text style={styles.saveText}>Save Unit</Text>
-          )}
-        </TouchableOpacity>
+          <SectionHeader title="Unit Number" />
+          <GroupedCard style={styles.card}>
+            <Text style={styles.label}>Unit Number *</Text>
+            <View style={styles.prefixInputRow}>
+              <View style={styles.prefixBox}>
+                <Text style={styles.prefixText}>Unit</Text>
+              </View>
+              <TextInput
+                style={styles.numberInput}
+                placeholder="e.g. 1"
+                placeholderTextColor={Theme.colors.textMuted}
+                keyboardType="number-pad"
+                maxLength={3}
+                value={unitNumberText}
+                onChangeText={(text) => setUnitNumberText(text.replace(/[^0-9]/g, ''))}
+              />
+            </View>
+            {hasValidNumber && (
+              <Text style={styles.previewCaption}>
+                Will be saved as: Unit {parsedNumber}
+              </Text>
+            )}
+          </GroupedCard>
 
-      </View>
-    </ScrollView>
+          <SectionHeader title="Parent Ward" style={styles.sectionGap} />
+          <GroupedCard style={styles.card}>
+            {loadingWards ? (
+              <View style={styles.loaderBox}>
+                <ActivityIndicator size="small" color={Theme.colors.accent} />
+              </View>
+            ) : loadError ? (
+              <StateMessage
+                icon="alert-circle-outline"
+                tone="error"
+                title="Couldn't load wards"
+                message={loadError}
+                actionLabel="Retry"
+                onAction={fetchWards}
+              />
+            ) : wards.length === 0 ? (
+              <StateMessage
+                icon="layers-outline"
+                tone="neutral"
+                title="No wards found"
+                message="Please create a ward first before adding units."
+              />
+            ) : (
+              <View style={styles.wardsWrap}>
+                {wards.map((ward) => {
+                  const selected = selectedWardId === ward.id;
+                  return (
+                    <Pressable
+                      key={ward.id}
+                      onPress={() => {
+                        setSelectedWardId(ward.id);
+                        setSelectedWardName(ward.name);
+                      }}
+                      style={({ pressed }) => [
+                        styles.wardRow,
+                        selected && styles.wardRowSelected,
+                        pressed && styles.pressedOpacity,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.wardText,
+                          selected && styles.wardTextSelected,
+                        ]}
+                      >
+                        {ward.name}
+                      </Text>
+                      {selected && (
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={18}
+                          color={Theme.colors.accent}
+                        />
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+          </GroupedCard>
+
+          <View style={styles.submitWrap}>
+            <AppButton
+              label="Add Unit"
+              icon="add-outline"
+              onPress={handleAddUnit}
+              loading={loading}
+              disabled={loading || !hasValidNumber || !selectedWardId}
+              fullWidth
+            />
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    backgroundColor: '#090e1a',
+    backgroundColor: Theme.colors.bg,
   },
-  form: {
-    padding: 20,
+  flex: {
+    flex: 1,
+  },
+  content: {
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.md,
+  },
+  sectionGap: {
+    marginTop: Theme.spacing.lg,
+  },
+  card: {
+    padding: Theme.spacing.lg,
   },
   label: {
+    color: Theme.colors.textSecondary,
     fontSize: 13,
-    fontWeight: '600',
-    color: '#94a7c6',
+    fontWeight: '500',
     marginBottom: 8,
-    marginTop: 5,
   },
   prefixInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#101a2e',
-    borderRadius: 12,
+    minHeight: 50,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderRadius: Theme.radius.md,
     borderWidth: 1,
-    borderColor: '#1c2d4c',
-    marginBottom: 8,
+    borderColor: Theme.colors.border,
     overflow: 'hidden',
   },
   prefixBox: {
-    backgroundColor: '#16233d',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    minHeight: 50,
+    backgroundColor: Theme.colors.surfaceSubtle,
+    paddingHorizontal: Theme.spacing.lg,
+    justifyContent: 'center',
     borderRightWidth: 1,
-    borderRightColor: '#1c2d4c',
+    borderRightColor: Theme.colors.border,
   },
   prefixText: {
-    color: '#93c5fd',
+    color: Theme.colors.accent,
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   numberInput: {
     flex: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    fontSize: 15,
-    color: '#f0f4fc',
+    minHeight: 50,
+    paddingHorizontal: Theme.spacing.md,
+    fontSize: 16,
+    color: Theme.colors.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   previewCaption: {
-    fontSize: 12,
-    color: '#93c5fd',
-    marginBottom: 14,
-    marginLeft: 2,
+    color: Theme.colors.accent,
+    fontSize: 13,
+    fontWeight: '500',
+    marginTop: Theme.spacing.sm,
+    fontVariant: ['tabular-nums'],
   },
-  wardOption: {
-    backgroundColor: '#101a2e',
-    padding: 14,
-    borderRadius: 12,
-    marginBottom: 8,
-    borderWidth: 1.5,
-    borderColor: '#1c2d4c',
-  },
-  wardOptionSelected: {
-    borderColor: '#3b82f6',
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
-  },
-  wardOptionText: {
-    fontSize: 15,
-    color: '#94a7c6',
-  },
-  wardOptionTextSelected: {
-    color: '#ffffff',
-    fontWeight: 'bold',
-  },
-  saveButton: {
-    backgroundColor: '#2b6cb0',
-    padding: 16,
-    borderRadius: 12,
+  loaderBox: {
+    paddingVertical: Theme.spacing.lg,
     alignItems: 'center',
-    marginTop: 15,
-    marginBottom: 30,
-    shadowColor: '#2b6cb0',
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 4,
   },
-  saveButtonDisabled: {
-    opacity: 0.6,
+  wardsWrap: {
+    gap: Theme.spacing.sm,
   },
-  saveText: {
-    color: 'white',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  noWards: {
-    color: '#627694',
-    fontSize: 14,
-    marginBottom: 16,
-    fontStyle: 'italic',
-  },
-  wardsContainer: {
-    marginBottom: 10,
-  },
-  errorBox: {
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+  wardRow: {
+    minHeight: 48,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radius.md,
+    backgroundColor: Theme.colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: '#ef4444',
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 16,
+    borderColor: Theme.colors.border,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
   },
-  errorText: {
-    color: '#fca5a5',
-    fontSize: 13,
-    flex: 1,
+  wardRowSelected: {
+    backgroundColor: Theme.colors.accentSoft,
+    borderColor: Theme.colors.accent,
   },
-  retryBtn: {
-    backgroundColor: '#ef4444',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
+  wardText: {
+    color: Theme.colors.textPrimary,
+    fontSize: 15,
+    fontWeight: '500',
   },
-  retryBtnText: {
-    color: 'white',
-    fontSize: 12,
-    fontWeight: '700',
+  wardTextSelected: {
+    color: Theme.colors.accent,
+    fontWeight: '600',
+  },
+  submitWrap: {
+    marginTop: Theme.spacing.xl,
+  },
+  pressedOpacity: {
+    opacity: 0.72,
   },
 });

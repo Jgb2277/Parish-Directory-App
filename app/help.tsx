@@ -1,9 +1,16 @@
-import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { Stack, useRouter } from 'expo-router';
 import { collection, getDocs, orderBy, query, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DEFAULT_CHURCH_ID, PARISH_DEFAULT_PHONE } from '../constants/church';
+import { AppButton } from '../components/ui/AppButton';
+import { GroupedCard, ListRow } from '../components/ui/GroupedCard';
+import { ScreenHeader } from '../components/ui/ScreenHeader';
+import { SectionHeader } from '../components/ui/SectionHeader';
+import { StateMessage } from '../components/ui/StateMessage';
+import { DEFAULT_CHURCH_ID } from '../constants/church';
+import { Theme } from '../constants/theme';
 import { auth, db } from '../firebaseConfig';
 import { useIsAdmin } from '../hooks/useIsAdmin';
 import { sortByOrderThenName } from '../utils/sort';
@@ -43,7 +50,7 @@ export default function HelpScreen() {
       const snapshot = await getDocs(q);
       const data = snapshot.docs.map(d => ({
         id: d.id,
-        ...d.data()
+        ...d.data(),
       })) as HelpContact[];
       setContacts(sortByOrderThenName(data));
     } catch (error: any) {
@@ -66,8 +73,10 @@ export default function HelpScreen() {
       if (supported) {
         await Linking.openURL(url);
       } else {
-        // Handled gracefully in simulator or tablet devices without dialer
-        Alert.alert('Phone Call', `Direct phone dialer is unavailable on this device.\n\nParish Number: ${phone}`);
+        Alert.alert(
+          'Phone Call',
+          `Direct phone dialer is unavailable on this device.\n\nParish Number: ${phone}`
+        );
       }
     } catch {
       try {
@@ -78,266 +87,223 @@ export default function HelpScreen() {
     }
   }
 
-  // Find designated Parish Office phone or first primary contact
-  const primaryParishContact = contacts.find(c =>
-    /parish\s*office/i.test(c.designation)
-  ) || (contacts.length > 0 ? contacts[0] : null);
+  const primaryParishContact =
+    contacts.find(c => /parish\s*office/i.test(c.designation)) ||
+    (contacts.length > 0 ? contacts[0] : null);
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-    >
-
-      {/* Header */}
-      <View style={styles.headerCard}>
-        <Text style={styles.headerEmoji}>⛪</Text>
-        <Text style={styles.headerTitle}>Need Help?</Text>
-        <Text style={styles.headerSubtitle}>
-          Contact the Parish Office for pastoral assistance and inquiries
-        </Text>
-      </View>
-
-      {/* Featured Parish Phone Card (Phase 9) */}
-      {primaryParishContact && (
-        <View style={styles.featuredPhoneCard}>
-          <View style={styles.featuredPhoneLeft}>
-            <View style={styles.phoneIconWrap}>
-              <Text style={styles.phoneEmoji}>📞</Text>
-            </View>
-            <View style={styles.featuredPhoneTexts}>
-              <Text style={styles.featuredPhoneBadge}>DIRECT PARISH LINE</Text>
-              <Text style={styles.featuredPhoneDesignation}>{primaryParishContact.designation}</Text>
-              <Text style={styles.featuredPhoneNumber}>{primaryParishContact.phone}</Text>
-            </View>
-          </View>
-          <TouchableOpacity
-            style={styles.featuredCallButton}
-            onPress={() => callPhone(primaryParishContact.phone)}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.featuredCallButtonText}>Call</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {/* Admin Edit Button */}
-      {isAdmin && (
-        <TouchableOpacity
-          style={styles.adminEditBtn}
-          onPress={() => router.push('/adminscreens/managecontacts')}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.adminEditBtnText}>✏️ Manage Contacts</Text>
-        </TouchableOpacity>
-      )}
-
-      {/* Contacts List */}
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>All Parish Contacts</Text>
-      </View>
+    <View style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <ScreenHeader
+        title="Need Help?"
+        subtitle="Parish office & pastoral support"
+        showBack
+        rightAction={
+          isAdmin ? (
+            <Pressable
+              onPress={() => router.push('/adminscreens/managecontacts' as any)}
+              style={({ pressed }) => [styles.headerPill, pressed && styles.pressedOpacity]}
+              hitSlop={6}
+            >
+              <Ionicons name="settings-outline" size={15} color={Theme.colors.accent} />
+              <Text style={styles.headerPillText}>Manage</Text>
+            </Pressable>
+          ) : undefined
+        }
+      />
 
       {loading ? (
-        <ActivityIndicator size="large" color="#3b82f6" style={{ marginTop: 40 }} />
-      ) : loadError ? (
-        <View style={styles.errorBox}>
-          <Text style={styles.errorText}>⚠️ {loadError}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={fetchContacts}>
-            <Text style={styles.retryBtnText}>Retry</Text>
-          </TouchableOpacity>
-        </View>
-      ) : contacts.length === 0 ? (
-        <View style={styles.emptyState}>
-          <Text style={styles.emptyText}>No contacts added yet</Text>
-          {isAdmin && (
-            <Text style={styles.emptySubText}>
-              Tap "Manage Contacts" above to configure parish numbers
-            </Text>
-          )}
+        <View style={styles.centerContainer}>
+          <ActivityIndicator size="large" color={Theme.colors.accent} />
         </View>
       ) : (
-        <View style={styles.contactsList}>
-          {contacts.map((contact) => (
-            <View key={contact.id} style={styles.contactCard}>
-              <View style={styles.contactInfo}>
-                <Text style={styles.contactDesignation}>{contact.designation}</Text>
-                <Text style={styles.contactPhone}>📞 {contact.phone}</Text>
-              </View>
-              <TouchableOpacity
-                style={styles.callButton}
-                onPress={() => callPhone(contact.phone)}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.callButtonText}>Call</Text>
-              </TouchableOpacity>
-            </View>
-          ))}
-        </View>
-      )}
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, 20) + 24 },
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {loadError ? (
+            <StateMessage
+              icon="alert-circle-outline"
+              tone="error"
+              title="Couldn't load parish contacts"
+              message={loadError}
+              actionLabel="Retry"
+              onAction={fetchContacts}
+            />
+          ) : (
+            <>
+              {primaryParishContact && (
+                <GroupedCard style={styles.featuredCard}>
+                  <View style={styles.featuredTop}>
+                    <View style={styles.featuredIconWell}>
+                      <Ionicons name="call-outline" size={22} color={Theme.colors.accent} />
+                    </View>
+                    <View style={styles.featuredTextCol}>
+                      <Text style={styles.featuredEyebrow}>PRIMARY PARISH OFFICE</Text>
+                      <Text style={styles.featuredTitle}>{primaryParishContact.designation}</Text>
+                      <Text style={styles.featuredPhone}>{primaryParishContact.phone}</Text>
+                    </View>
+                  </View>
+                  <AppButton
+                    label="Call Parish Office"
+                    icon="call-outline"
+                    onPress={() => callPhone(primaryParishContact.phone)}
+                    fullWidth
+                  />
+                </GroupedCard>
+              )}
 
-    </ScrollView>
+              <SectionHeader title="Parish Contacts" count={contacts.length} />
+              {contacts.length === 0 ? (
+                <StateMessage
+                  icon="call-outline"
+                  tone="neutral"
+                  title="No parish contacts listed"
+                  message="Contact numbers will appear here once added by the parish office."
+                />
+              ) : (
+                <GroupedCard>
+                  {contacts.map((contact, idx) => (
+                    <ListRow
+                      key={contact.id}
+                      title={contact.designation}
+                      subtitle={contact.phone}
+                      icon="call-outline"
+                      iconColor={Theme.colors.success}
+                      onPress={() => callPhone(contact.phone)}
+                      trailing={
+                        <Pressable
+                          onPress={() => callPhone(contact.phone)}
+                          style={({ pressed }) => [
+                            styles.callCircle,
+                            pressed && styles.pressedOpacity,
+                          ]}
+                          accessibilityLabel={`Call ${contact.designation}`}
+                        >
+                          <Ionicons name="call-outline" size={18} color={Theme.colors.success} />
+                        </Pressable>
+                      }
+                      isLast={idx === contacts.length - 1}
+                    />
+                  ))}
+                </GroupedCard>
+              )}
+
+              <View style={styles.footerNote}>
+                <Ionicons
+                  name="information-circle-outline"
+                  size={16}
+                  color={Theme.colors.textMuted}
+                />
+                <Text style={styles.footerNoteText}>
+                  Tap any contact above to open your phone dialer.
+                </Text>
+              </View>
+            </>
+          )}
+        </ScrollView>
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    backgroundColor: '#090e1a',
+    backgroundColor: Theme.colors.bg,
   },
-  headerCard: {
-    backgroundColor: '#0d182b',
-    margin: 16,
-    borderRadius: 18,
-    padding: 24,
+  flex: {
+    flex: 1,
+  },
+  centerContainer: {
+    flex: 1,
+    justifyContent: 'center',
     alignItems: 'center',
+  },
+  content: {
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.md,
+  },
+  headerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: Theme.radius.full,
+    backgroundColor: Theme.colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: '#1c2d4c',
+    borderColor: Theme.colors.borderStrong,
   },
-  headerEmoji: { fontSize: 44, marginBottom: 10 },
-  headerTitle: { fontSize: 22, fontWeight: '800', color: '#f0f4fc', marginBottom: 6 },
-  headerSubtitle: { fontSize: 14, color: '#94a7c6', textAlign: 'center', lineHeight: 20 },
-
-  featuredPhoneCard: {
-    backgroundColor: '#101a2e',
-    marginHorizontal: 16,
-    marginBottom: 16,
-    borderRadius: 16,
-    padding: 18,
+  headerPillText: {
+    color: Theme.colors.accent,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  pressedOpacity: {
+    opacity: 0.72,
+  },
+  featuredCard: {
+    padding: Theme.spacing.lg,
+    marginBottom: Theme.spacing.xl,
+  },
+  featuredTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    borderWidth: 1.5,
-    borderColor: 'rgba(59, 130, 246, 0.4)',
-    shadowColor: '#2b6cb0',
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 3,
+    gap: Theme.spacing.md,
+    marginBottom: Theme.spacing.lg,
   },
-  featuredPhoneLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    marginRight: 10,
-  },
-  phoneIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(59, 130, 246, 0.18)',
+  featuredIconWell: {
+    width: 48,
+    height: 48,
+    borderRadius: Theme.radius.md,
+    backgroundColor: Theme.colors.accentSoft,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
   },
-  phoneEmoji: {
-    fontSize: 22,
-  },
-  featuredPhoneTexts: {
+  featuredTextCol: {
     flex: 1,
   },
-  featuredPhoneBadge: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#d4af37',
+  featuredEyebrow: {
+    color: Theme.colors.accent,
+    fontSize: 11,
+    fontWeight: '600',
     letterSpacing: 0.8,
     marginBottom: 2,
   },
-  featuredPhoneDesignation: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#f0f4fc',
-    marginBottom: 2,
-  },
-  featuredPhoneNumber: {
-    fontSize: 14,
-    color: '#93c5fd',
+  featuredTitle: {
+    color: Theme.colors.textPrimary,
+    fontSize: 18,
     fontWeight: '600',
   },
-  featuredCallButton: {
-    backgroundColor: '#2b6cb0',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 12,
-    shadowColor: '#2b6cb0',
-    shadowOpacity: 0.35,
-    shadowRadius: 6,
-    elevation: 3,
-  },
-  featuredCallButtonText: {
-    color: 'white',
-    fontWeight: '700',
-    fontSize: 14,
-  },
-
-  adminEditBtn: {
-    marginHorizontal: 16,
-    marginBottom: 16,
-    backgroundColor: '#101a2e',
-    padding: 14,
-    borderRadius: 12,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#1c2d4c',
-  },
-  adminEditBtnText: { color: '#93c5fd', fontWeight: '700', fontSize: 14 },
-
-  sectionHeader: {
-    paddingHorizontal: 20,
-    marginTop: 4,
-    marginBottom: 8,
-  },
-  sectionTitle: {
+  featuredPhone: {
+    color: Theme.colors.textSecondary,
     fontSize: 15,
-    fontWeight: '700',
-    color: '#f0f4fc',
-    letterSpacing: 0.2,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
-
-  emptyState: { alignItems: 'center', marginTop: 30, padding: 20 },
-  emptyText: { fontSize: 16, color: '#94a7c6', marginBottom: 6 },
-  emptySubText: { fontSize: 13, color: '#627694', textAlign: 'center' },
-
-  contactsList: { paddingHorizontal: 16, gap: 10 },
-  contactCard: {
-    backgroundColor: '#101a2e',
-    borderRadius: 14,
-    padding: 16,
+  callCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: Theme.radius.full,
+    backgroundColor: Theme.colors.successSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  footerNote: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    borderWidth: 1,
-    borderColor: '#1c2d4c',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: Theme.spacing.lg,
   },
-  contactInfo: { flex: 1, marginRight: 12 },
-  contactDesignation: { fontSize: 15, fontWeight: '700', color: '#f0f4fc', marginBottom: 4 },
-  contactPhone: { fontSize: 13, color: '#94a7c6' },
-  callButton: {
-    backgroundColor: '#1e3352',
-    paddingHorizontal: 18,
-    paddingVertical: 9,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#2b6cb0',
+  footerNoteText: {
+    color: Theme.colors.textMuted,
+    fontSize: 13,
   },
-  callButtonText: { color: '#93c5fd', fontWeight: '700', fontSize: 13 },
-  errorBox: {
-    marginHorizontal: 16,
-    marginTop: 12,
-    padding: 16,
-    borderRadius: 12,
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    borderWidth: 1,
-    borderColor: '#ef4444',
-    alignItems: 'center',
-    gap: 10,
-  },
-  errorText: { color: '#fca5a5', fontSize: 14, textAlign: 'center' },
-  retryBtn: {
-    backgroundColor: '#ef4444',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  retryBtnText: { color: 'white', fontWeight: '700', fontSize: 13 },
 });

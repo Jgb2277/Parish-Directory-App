@@ -1,4 +1,5 @@
-import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { Stack, useRouter } from 'expo-router';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
 import {
   collection,
@@ -8,26 +9,48 @@ import {
   setDoc,
   where,
 } from 'firebase/firestore';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  ImageBackground,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppButton } from '../components/ui/AppButton';
+import { GroupedCard } from '../components/ui/GroupedCard';
+import { ScreenHeader } from '../components/ui/ScreenHeader';
+import { SectionHeader } from '../components/ui/SectionHeader';
 import { DEFAULT_CHURCH_ID } from '../constants/church';
+import { Theme } from '../constants/theme';
 import { auth, db } from '../firebaseConfig';
-import { sortUnits, sortWards } from '../utils/sort';
+import {
+  normalizeSearchText,
+  scoreWordPrefixMatch,
+  tokenizeWords,
+} from '../utils/search';
+import { compareAlpha, sortUnits, sortWards } from '../utils/sort';
+
+interface ExistingFamilyOption {
+  id: string;
+  familyName: string;
+  houseName?: string;
+  wardId: string;
+  wardName: string;
+  unitId: string;
+  unitName: string;
+}
 
 export default function RegisterScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const pendingUnitRef = useRef<{ id: string; name: string } | null>(null);
 
   // User details
   const [fullName, setFullName] = useState('');
@@ -35,6 +58,12 @@ export default function RegisterScreen() {
   const [phone, setPhone] = useState('');
   const [familyName, setFamilyName] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+
+  // Autocomplete lookup
+  const [existingFamilies, setExistingFamilies] = useState<ExistingFamilyOption[]>([]);
+  const [selectedExistingFamily, setSelectedExistingFamily] =
+    useState<ExistingFamilyOption | null>(null);
 
   // Ward / Unit
   const [wards, setWards] = useState<any[]>([]);
@@ -50,9 +79,10 @@ export default function RegisterScreen() {
   const [loadingWards, setLoadingWards] = useState(true);
   const [loadingUnits, setLoadingUnits] = useState(false);
 
-  // Load wards when screen opens
+  // Load wards & public family index when screen opens
   useEffect(() => {
     fetchWards();
+    fetchExistingFamilies();
   }, []);
 
   // Load units whenever ward changes
@@ -72,9 +102,9 @@ export default function RegisterScreen() {
 
       const snapshot = await getDocs(collection(db, 'wards'));
 
-      const data = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
+      const data = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...d.data(),
       }));
 
       setWards(sortWards(data));
@@ -86,7 +116,62 @@ export default function RegisterScreen() {
     }
   }
 
+  async function fetchExistingFamilies() {
+    try {
+      const mergedMap = new Map<string, ExistingFamilyOption>();
+
+      try {
+        const idxSnap = await getDocs(collection(db, 'familyDirectoryIndex'));
+        for (const d of idxSnap.docs) {
+          const data = d.data();
+          if (data?.familyName) {
+            mergedMap.set(d.id, {
+              id: d.id,
+              familyName: String(data.familyName || ''),
+              houseName: data.houseName ? String(data.houseName) : '',
+              wardId: String(data.wardId || ''),
+              wardName: String(data.wardName || ''),
+              unitId: String(data.unitId || ''),
+              unitName: String(data.unitName || ''),
+            });
+          }
+        }
+      } catch {
+        // Silently ignore if index collection is unavailable or empty
+      }
+
+      if (auth.currentUser) {
+        try {
+          const famSnap = await getDocs(collection(db, 'families'));
+          for (const d of famSnap.docs) {
+            const data = d.data();
+            if (data?.familyName && !mergedMap.has(d.id)) {
+              mergedMap.set(d.id, {
+                id: d.id,
+                familyName: String(data.familyName || ''),
+                houseName: data.houseName ? String(data.houseName) : '',
+                wardId: String(data.wardId || ''),
+                wardName: String(data.wardName || ''),
+                unitId: String(data.unitId || ''),
+                unitName: String(data.unitName || ''),
+              });
+            }
+          }
+        } catch {
+          // Silently fallback to index-only results
+        }
+      }
+
+      setExistingFamilies(Array.from(mergedMap.values()));
+    } catch {
+      // Never show an error banner on registration if lookup is unavailable
+    }
+  }
+
   async function fetchUnits(wardId: string) {
+    const preservedUnit = pendingUnitRef.current;
+    pendingUnitRef.current = null;
+
     try {
       setLoadingUnits(true);
 
@@ -97,16 +182,22 @@ export default function RegisterScreen() {
 
       const snapshot = await getDocs(q);
 
-      const data = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
+      const data = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...d.data(),
       }));
 
-      setUnits(sortUnits(data));
+      const sorted = sortUnits(data);
+      setUnits(sorted);
 
-      // Reset previously selected unit
-      setSelectedUnitId('');
-      setSelectedUnitName('');
+      if (preservedUnit && preservedUnit.id) {
+        const matchedUnit = sorted.find((u: any) => u.id === preservedUnit.id);
+        setSelectedUnitId(preservedUnit.id);
+        setSelectedUnitName((matchedUnit as any)?.name || preservedUnit.name);
+      } else {
+        setSelectedUnitId('');
+        setSelectedUnitName('');
+      }
     } catch (error) {
       console.log('Error fetching units:', error);
       Alert.alert('Error', 'Unable to load units');
@@ -115,13 +206,76 @@ export default function RegisterScreen() {
     }
   }
 
+  const familySuggestions = useMemo(() => {
+    if (selectedExistingFamily) return [];
+    const fullQuery = normalizeSearchText(familyName);
+    if (fullQuery.length < 1) return [];
+    const queryTokens = tokenizeWords(fullQuery);
+    if (queryTokens.length === 0) return [];
+
+    return existingFamilies
+      .map((item) => {
+        const nameScore = scoreWordPrefixMatch(item.familyName, queryTokens, fullQuery);
+        const rawHouseScore = scoreWordPrefixMatch(item.houseName, queryTokens, fullQuery);
+        const houseScore =
+          rawHouseScore > 0 ? Math.min(45, Math.round(rawHouseScore * 0.5)) : 0;
+        const bestScore = Math.max(nameScore, houseScore);
+        return { item, score: bestScore };
+      })
+      .filter((entry) => entry.score > 0)
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return compareAlpha(a.item.familyName, b.item.familyName);
+      })
+      .slice(0, 6)
+      .map((entry) => entry.item);
+  }, [familyName, existingFamilies, selectedExistingFamily]);
+
+  function handleFamilyNameChange(text: string) {
+    setFamilyName(text);
+    if (
+      selectedExistingFamily &&
+      text.trim() !== selectedExistingFamily.familyName.trim()
+    ) {
+      setSelectedExistingFamily(null);
+    }
+  }
+
+  function handleSelectExistingFamily(match: ExistingFamilyOption) {
+    setFamilyName(match.familyName);
+    setSelectedExistingFamily(match);
+
+    if (match.wardId) {
+      if (match.wardId !== selectedWardId) {
+        pendingUnitRef.current = match.unitId
+          ? { id: match.unitId, name: match.unitName }
+          : null;
+        setSelectedWardId(match.wardId);
+        setSelectedWardName(match.wardName);
+      } else {
+        pendingUnitRef.current = null;
+      }
+
+      if (match.unitId) {
+        setSelectedUnitId(match.unitId);
+        setSelectedUnitName(match.unitName);
+      }
+    }
+  }
+
+  function handleClearExistingFamily() {
+    setSelectedExistingFamily(null);
+    pendingUnitRef.current = null;
+  }
+
   async function handleRegister() {
     const trimmedEmail = email.trim();
+    const trimmedFamilyName = familyName.trim();
     if (
       !fullName ||
       !trimmedEmail ||
       !phone ||
-      !familyName ||
+      !trimmedFamilyName ||
       !password ||
       !selectedWardId ||
       !selectedUnitId
@@ -146,14 +300,13 @@ export default function RegisterScreen() {
 
       const user = userCredential.user;
 
-      // Save registration request
-      await setDoc(doc(db, 'users', user.uid), {
+      const userPayload: Record<string, any> = {
         fullName,
         email: trimmedEmail,
         phone,
 
         // Family information
-        familyName,
+        familyName: trimmedFamilyName,
 
         // Location relationships
         wardId: selectedWardId,
@@ -168,15 +321,16 @@ export default function RegisterScreen() {
         churchId: DEFAULT_CHURCH_ID,
 
         createdAt: new Date().toISOString(),
-      });
+      };
 
-      console.log('✅ REGISTRATION CREATED');
-      console.log('User ID:', user.uid);
-      console.log('Family:', familyName);
-      console.log('Ward ID:', selectedWardId);
-      console.log('Ward:', selectedWardName);
-      console.log('Unit ID:', selectedUnitId);
-      console.log('Unit:', selectedUnitName);
+      if (selectedExistingFamily?.id) {
+        userPayload.selectedFamilyId = selectedExistingFamily.id;
+      }
+
+      // Save registration request
+      await setDoc(doc(db, 'users', user.uid), userPayload);
+
+      console.log('REGISTRATION CREATED:', user.uid);
 
       Alert.alert(
         'Request Submitted',
@@ -213,372 +367,531 @@ export default function RegisterScreen() {
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 30 }}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-    >
-      <ImageBackground
-        source={require('../assets/images/header.png')}
-        style={[styles.header, { paddingTop: Math.max(insets.top, 20) + 20 }]}
-        imageStyle={styles.headerImage}
+    <View style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <ScreenHeader
+        title="Request Access"
+        subtitle="Marth Mariam Forane Church"
+        showBack
+      />
+
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.headerOverlay} pointerEvents="none" />
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, 20) + 28 },
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Section 1: Personal Details */}
+          <SectionHeader title="Personal Details" />
+          <GroupedCard style={styles.card}>
+            <Text style={styles.label}>Full Name *</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Your full name"
+              placeholderTextColor={Theme.colors.textMuted}
+              value={fullName}
+              onChangeText={setFullName}
+            />
 
-        <View style={styles.headerContent}>
-          <Text style={styles.churchName}>
-            Marth Mariam Forane Church
-          </Text>
+            <Text style={styles.label}>Email Address *</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="your@email.com"
+              placeholderTextColor={Theme.colors.textMuted}
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
 
-          <Text style={styles.location}>
-            Thuruthy
-          </Text>
+            <Text style={styles.label}>Phone Number *</Text>
+            <TextInput
+              style={[styles.input, styles.tabularInput]}
+              placeholder="Your phone number"
+              placeholderTextColor={Theme.colors.textMuted}
+              value={phone}
+              onChangeText={setPhone}
+              keyboardType="phone-pad"
+            />
 
-          <Text style={styles.title}>
-            Request Access
-          </Text>
-
-          <Text style={styles.subtitle}>
-            Fill in your details to request parish directory access
-          </Text>
-        </View>
-      </ImageBackground>
-
-
-      {/* FORM */}
-      <View style={styles.form}>
-
-        {/* Full Name */}
-        <Text style={styles.label}>
-          Full Name *
-        </Text>
-
-        <TextInput
-          style={styles.input}
-          placeholder="Your full name"
-          placeholderTextColor="#aaa"
-          value={fullName}
-          onChangeText={setFullName}
-        />
-
-        {/* Email */}
-        <Text style={styles.label}>
-          Email *
-        </Text>
-
-        <TextInput
-          style={styles.input}
-          placeholder="Your email address"
-          placeholderTextColor="#aaa"
-          value={email}
-          onChangeText={setEmail}
-          keyboardType="email-address"
-          autoCapitalize="none"
-        />
-
-        {/* Phone */}
-        <Text style={styles.label}>
-          Phone Number *
-        </Text>
-
-        <TextInput
-          style={styles.input}
-          placeholder="Your phone number"
-          placeholderTextColor="#aaa"
-          value={phone}
-          onChangeText={setPhone}
-          keyboardType="phone-pad"
-        />
-
-        {/* Family Name */}
-        <Text style={styles.label}>
-          Family Name *
-        </Text>
-
-        <TextInput
-          style={styles.input}
-          placeholder="e.g. Pulickal Family"
-          placeholderTextColor="#aaa"
-          value={familyName}
-          onChangeText={setFamilyName}
-        />
-
-        {/* WARD */}
-        <Text style={styles.sectionTitle}>
-          Select Ward *
-        </Text>
-
-        {loadingWards ? (
-          <ActivityIndicator
-            color="#1a4c8b"
-            style={{ marginVertical: 15 }}
-          />
-        ) : (
-          wards.map((ward) => (
-            <TouchableOpacity
-              key={ward.id}
-              style={[
-                styles.option,
-                selectedWardId === ward.id &&
-                styles.optionSelected,
-              ]}
-              onPress={() => {
-                setSelectedWardId(ward.id);
-                setSelectedWardName(ward.name);
-              }}
-            >
-              <Text
-                style={[
-                  styles.optionText,
-                  selectedWardId === ward.id &&
-                  styles.optionTextSelected,
-                ]}
-              >
-                {ward.name}
-              </Text>
-            </TouchableOpacity>
-          ))
-        )}
-
-        {/* UNIT */}
-        {selectedWardId && (
-          <>
-            <Text style={styles.sectionTitle}>
-              Select Unit *
-            </Text>
-
-            {loadingUnits ? (
-              <ActivityIndicator
-                color="#1a4c8b"
-                style={{ marginVertical: 15 }}
+            <Text style={styles.label}>Password *</Text>
+            <View style={styles.passwordWrap}>
+              <TextInput
+                style={styles.passwordInput}
+                placeholder="Min 6 characters"
+                placeholderTextColor={Theme.colors.textMuted}
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry={!showPassword}
               />
-            ) : units.length === 0 ? (
-              <Text style={styles.noUnits}>
-                No units found for this ward
+              <Pressable
+                onPress={() => setShowPassword(!showPassword)}
+                style={styles.eyeButton}
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+              >
+                <Ionicons
+                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                  size={20}
+                  color={Theme.colors.textSecondary}
+                />
+              </Pressable>
+            </View>
+          </GroupedCard>
+
+          {/* Section 2: Parish & Family */}
+          <SectionHeader title="Parish & Family" style={styles.sectionGap} />
+          <GroupedCard style={styles.card}>
+            <Text style={styles.label}>Family Name *</Text>
+            <TextInput
+              style={[
+                styles.input,
+                (!familyName.trim() ||
+                  familySuggestions.length > 0 ||
+                  selectedExistingFamily) &&
+                  styles.inputTightBottom,
+              ]}
+              placeholder="e.g. Pulickal Family"
+              placeholderTextColor={Theme.colors.textMuted}
+              value={familyName}
+              onChangeText={handleFamilyNameChange}
+              autoCorrect={false}
+            />
+
+            {!familyName.trim() && !selectedExistingFamily && (
+              <Text style={styles.familyHelperCaption}>
+                Start typing to find and join an existing family, or enter a new family name.
               </Text>
-            ) : (
-              units.map((unit) => (
-                <TouchableOpacity
-                  key={unit.id}
-                  style={[
-                    styles.option,
-                    selectedUnitId === unit.id &&
-                    styles.optionSelected,
-                  ]}
-                  onPress={() => {
-                    setSelectedUnitId(unit.id);
-                    setSelectedUnitName(unit.name);
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.optionText,
-                      selectedUnitId === unit.id &&
-                      styles.optionTextSelected,
-                    ]}
-                  >
-                    {unit.name}
-                  </Text>
-                </TouchableOpacity>
-              ))
             )}
-          </>
-        )}
 
-        {/* Password */}
-        <Text style={styles.label}>
-          Password *
-        </Text>
+            {familySuggestions.length > 0 && (
+              <View style={styles.suggestionBox}>
+                <Text style={styles.suggestionHeader}>
+                  SUGGESTED PARISH FAMILIES · TAP TO SELECT
+                </Text>
+                {familySuggestions.map((match, idx) => {
+                  const subParts = [
+                    match.houseName &&
+                    match.houseName.trim().toLowerCase() !==
+                      match.familyName.trim().toLowerCase()
+                      ? match.houseName.trim()
+                      : '',
+                    match.wardName,
+                    match.unitName,
+                  ].filter(Boolean);
 
-        <TextInput
-          style={styles.input}
-          placeholder="Create a password (min 6 characters)"
-          placeholderTextColor="#aaa"
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-        />
+                  return (
+                    <Pressable
+                      key={match.id}
+                      onPress={() => handleSelectExistingFamily(match)}
+                      style={({ pressed }) => [
+                        styles.suggestionRow,
+                        idx < familySuggestions.length - 1 && styles.suggestionBorder,
+                        pressed && { backgroundColor: Theme.colors.surface },
+                      ]}
+                    >
+                      <View style={styles.suggestionTextCol}>
+                        <Text style={styles.suggestionTitle} numberOfLines={1}>
+                          {match.familyName}
+                        </Text>
+                        {subParts.length > 0 ? (
+                          <Text style={styles.suggestionSub} numberOfLines={1}>
+                            {subParts.join(' · ')}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <View style={styles.selectPill}>
+                        <Text style={styles.selectPillText}>Select</Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
 
-        {/* SUBMIT */}
-        <TouchableOpacity
-          style={styles.registerButton}
-          onPress={handleRegister}
-          disabled={loading}
-        >
-          {loading ? (
-            <ActivityIndicator color="white" />
-          ) : (
-            <Text style={styles.registerText}>
-              Submit Request
-            </Text>
-          )}
-        </TouchableOpacity>
+            {selectedExistingFamily && (
+              <View style={styles.selectedFamilyBanner}>
+                <Ionicons
+                  name="checkmark-circle"
+                  size={18}
+                  color={Theme.colors.accent}
+                />
+                <Text style={styles.selectedFamilyText} numberOfLines={2}>
+                  Joined {selectedExistingFamily.familyName} (
+                  {selectedExistingFamily.wardName}
+                  {selectedExistingFamily.unitName
+                    ? ` · ${selectedExistingFamily.unitName}`
+                    : ''}
+                  )
+                </Text>
+                <Pressable
+                  onPress={handleClearExistingFamily}
+                  style={({ pressed }) => [
+                    styles.clearMatchBtn,
+                    pressed && styles.pressedOpacity,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear selected family"
+                >
+                  <Text style={styles.clearMatchText}>Clear</Text>
+                </Pressable>
+              </View>
+            )}
 
-        {/* SIGN IN */}
-        <TouchableOpacity
-          style={styles.backButton}
-          onPress={() => router.back()}
-        >
-          <Text style={styles.backText}>
-            Already have access? Sign In
-          </Text>
-        </TouchableOpacity>
+            <Text style={styles.label}>Select Ward *</Text>
+            {loadingWards ? (
+              <View style={styles.inlineLoader}>
+                <ActivityIndicator color={Theme.colors.accent} />
+              </View>
+            ) : wards.length === 0 ? (
+              <Text style={styles.emptyHint}>No wards available</Text>
+            ) : (
+              <View style={styles.chipGrid}>
+                {wards.map((ward) => {
+                  const selected = selectedWardId === ward.id;
+                  return (
+                    <Pressable
+                      key={ward.id}
+                      onPress={() => {
+                        pendingUnitRef.current = null;
+                        setSelectedWardId(ward.id);
+                        setSelectedWardName(ward.name);
+                      }}
+                      style={({ pressed }) => [
+                        styles.chip,
+                        selected && styles.chipSelected,
+                        pressed && styles.pressedOpacity,
+                      ]}
+                    >
+                      {selected && (
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={15}
+                          color={Theme.colors.accent}
+                        />
+                      )}
+                      <Text
+                        style={[
+                          styles.chipText,
+                          selected && styles.chipTextSelected,
+                        ]}
+                      >
+                        {ward.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
 
-      </View>
-    </ScrollView>
+            {selectedWardId ? (
+              <View style={styles.unitGroup}>
+                <Text style={styles.label}>Select Unit *</Text>
+                {loadingUnits ? (
+                  <View style={styles.inlineLoader}>
+                    <ActivityIndicator color={Theme.colors.accent} />
+                  </View>
+                ) : units.length === 0 ? (
+                  <Text style={styles.emptyHint}>
+                    No units found for this ward
+                  </Text>
+                ) : (
+                  <View style={styles.chipGrid}>
+                    {units.map((unit) => {
+                      const selected = selectedUnitId === unit.id;
+                      return (
+                        <Pressable
+                          key={unit.id}
+                          onPress={() => {
+                            setSelectedUnitId(unit.id);
+                            setSelectedUnitName(unit.name);
+                          }}
+                          style={({ pressed }) => [
+                            styles.chip,
+                            selected && styles.chipSelected,
+                            pressed && styles.pressedOpacity,
+                          ]}
+                        >
+                          {selected && (
+                            <Ionicons
+                              name="checkmark-circle"
+                              size={15}
+                              color={Theme.colors.accent}
+                            />
+                          )}
+                          <Text
+                            style={[
+                              styles.chipText,
+                              selected && styles.chipTextSelected,
+                            ]}
+                          >
+                            {unit.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
+            ) : null}
+          </GroupedCard>
+
+          {/* Section 3: Submit */}
+          <View style={styles.submitSection}>
+            <AppButton
+              label="Submit Request"
+              icon="checkmark-outline"
+              onPress={handleRegister}
+              loading={loading}
+              disabled={loading}
+              fullWidth
+            />
+
+            <Pressable
+              onPress={() => router.back()}
+              style={({ pressed }) => [
+                styles.signInLink,
+                pressed && styles.pressedOpacity,
+              ]}
+            >
+              <Text style={styles.signInText}>
+                Already have access?{' '}
+                <Text style={styles.signInAccent}>Sign In</Text>
+              </Text>
+            </Pressable>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    backgroundColor: '#090e1a',
+    backgroundColor: Theme.colors.bg,
   },
-
-  header: {
-    backgroundColor: '#0d182b',
-    paddingBottom: 24,
-    paddingHorizontal: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 200,
-    overflow: 'hidden',
+  flex: {
+    flex: 1,
   },
-  headerImage: {
-    resizeMode: 'cover',
-    transform: [{ scale: 1.05 }],
+  content: {
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.md,
   },
-  headerOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(5, 10, 20, 0.65)',
+  sectionGap: {
+    marginTop: Theme.spacing.lg,
   },
-  headerContent: {
-    alignItems: 'center',
-    justifyContent: 'center',
+  card: {
+    padding: Theme.spacing.lg,
   },
-
-  title: {
-    color: '#f0f4fc',
-    fontSize: 20,
-    fontWeight: 'bold',
-    textAlign: 'center',
-    marginTop: 10,
-  },
-
-  subtitle: {
-    color: '#94a7c6',
-    fontSize: 13,
-    marginTop: 4,
-    textAlign: 'center',
-    paddingHorizontal: 10,
-  },
-  churchName: {
-    color: 'white',
-    fontSize: 22,
-    fontWeight: '800',
-    textAlign: 'center',
-    paddingHorizontal: 20,
-    letterSpacing: 0.3,
-  },
-
-  location: {
-    color: '#93c5fd',
-    fontSize: 14,
-    marginTop: 3,
-  },
-
-  form: {
-    padding: 24,
-  },
-
   label: {
+    color: Theme.colors.textSecondary,
     fontSize: 13,
-    fontWeight: '600',
-    color: '#94a7c6',
+    fontWeight: '500',
     marginBottom: 6,
   },
-
   input: {
-    backgroundColor: '#101a2e',
-    borderRadius: 12,
-    padding: 14,
-    fontSize: 15,
-    marginBottom: 15,
+    minHeight: 50,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderRadius: Theme.radius.md,
     borderWidth: 1,
-    borderColor: '#1c2d4c',
-    color: '#f0f4fc',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#f0f4fc',
-    marginTop: 12,
-    marginBottom: 10,
-  },
-
-  option: {
-    backgroundColor: '#101a2e',
-    padding: 14,
-    borderRadius: 12,
-    marginBottom: 8,
-    borderWidth: 1.5,
-    borderColor: '#1c2d4c',
-  },
-
-  optionSelected: {
-    borderColor: '#3b82f6',
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
-  },
-
-  optionText: {
+    borderColor: Theme.colors.border,
+    paddingHorizontal: Theme.spacing.md,
+    color: Theme.colors.textPrimary,
     fontSize: 15,
-    color: '#94a7c6',
+    marginBottom: Theme.spacing.md,
   },
-
-  optionTextSelected: {
-    color: '#ffffff',
-    fontWeight: 'bold',
+  inputTightBottom: {
+    marginBottom: Theme.spacing.sm,
   },
-
-  noUnits: {
-    color: '#627694',
-    fontSize: 14,
-    marginBottom: 10,
+  familyHelperCaption: {
+    color: Theme.colors.textMuted,
+    fontSize: 12,
+    lineHeight: 17,
+    marginBottom: Theme.spacing.md,
   },
-
-  registerButton: {
-    backgroundColor: '#2b6cb0',
-    padding: 16,
-    borderRadius: 12,
+  tabularInput: {
+    fontVariant: ['tabular-nums'],
+  },
+  suggestionBox: {
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderRadius: Theme.radius.md,
+    borderWidth: 1,
+    borderColor: Theme.colors.borderStrong,
+    marginBottom: Theme.spacing.md,
+    overflow: 'hidden',
+  },
+  suggestionHeader: {
+    color: Theme.colors.accent,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Theme.colors.border,
+    backgroundColor: Theme.colors.surfaceSubtle,
+  },
+  suggestionRow: {
+    minHeight: 50,
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.sm,
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 16,
-    shadowColor: '#2b6cb0',
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 4,
+    justifyContent: 'space-between',
+    gap: Theme.spacing.sm,
   },
-
-  registerText: {
-    color: 'white',
-    fontSize: 16,
-    fontWeight: 'bold',
+  suggestionBorder: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Theme.colors.border,
   },
-
-  backButton: {
-    marginTop: 20,
-    alignItems: 'center',
-    marginBottom: 30,
+  suggestionTextCol: {
+    flex: 1,
   },
-
-  backText: {
-    color: '#3b82f6',
-    fontSize: 14,
+  suggestionTitle: {
+    color: Theme.colors.textPrimary,
+    fontSize: 15,
     fontWeight: '600',
+  },
+  suggestionSub: {
+    color: Theme.colors.textSecondary,
+    fontSize: 13,
+    marginTop: 2,
+  },
+  selectPill: {
+    backgroundColor: Theme.colors.accentSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Theme.radius.full,
+  },
+  selectPillText: {
+    color: Theme.colors.accent,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  selectedFamilyBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Theme.spacing.sm,
+    backgroundColor: Theme.colors.accentSoft,
+    borderRadius: Theme.radius.md,
+    borderWidth: 1,
+    borderColor: 'rgba(201, 167, 92, 0.28)',
+    paddingLeft: Theme.spacing.md,
+    paddingRight: Theme.spacing.xs,
+    paddingVertical: Theme.spacing.xs,
+    marginBottom: Theme.spacing.md,
+  },
+  selectedFamilyText: {
+    flex: 1,
+    color: Theme.colors.textPrimary,
+    fontSize: 13,
+    fontWeight: '500',
+    lineHeight: 18,
+  },
+  clearMatchBtn: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Theme.spacing.sm,
+  },
+  clearMatchText: {
+    color: Theme.colors.accent,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  passwordWrap: {
+    minHeight: 50,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderRadius: Theme.radius.md,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: Theme.spacing.md,
+    paddingRight: Theme.spacing.xs,
+  },
+  passwordInput: {
+    flex: 1,
+    minHeight: 50,
+    color: Theme.colors.textPrimary,
+    fontSize: 15,
+  },
+  eyeButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inlineLoader: {
+    paddingVertical: Theme.spacing.md,
+    alignItems: 'center',
+  },
+  emptyHint: {
+    color: Theme.colors.textMuted,
+    fontSize: 14,
+    paddingVertical: Theme.spacing.sm,
+  },
+  chipGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Theme.spacing.sm,
+    marginTop: 2,
+  },
+  chip: {
+    minHeight: 44,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radius.md,
+    backgroundColor: Theme.colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  chipSelected: {
+    backgroundColor: Theme.colors.accentSoft,
+    borderColor: Theme.colors.accent,
+  },
+  chipText: {
+    color: Theme.colors.textSecondary,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  chipTextSelected: {
+    color: Theme.colors.accent,
+    fontWeight: '600',
+  },
+  unitGroup: {
+    marginTop: Theme.spacing.lg,
+  },
+  submitSection: {
+    marginTop: Theme.spacing.xl,
+  },
+  signInLink: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: Theme.spacing.md,
+  },
+  signInText: {
+    color: Theme.colors.textSecondary,
+    fontSize: 14,
+  },
+  signInAccent: {
+    color: Theme.colors.accent,
+    fontWeight: '600',
+  },
+  pressedOpacity: {
+    opacity: 0.72,
   },
 });
